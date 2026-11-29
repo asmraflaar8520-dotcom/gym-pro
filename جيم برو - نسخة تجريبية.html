@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>جيم برو</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#12171d;--card:#1b222b;--line:#2a333f;--tx:#eef2f6;--mut:#8b97a6;--ac:#f0a93b;--acx:#1a1203;--ok:#4cc38a;--warn:#f0a93b;--bad:#ef6b5f;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f3f5f8;--card:#fff;--line:#dde3ea;--tx:#16202b;--mut:#6a7686;--acx:#fff;--ac:#c47a0a;color-scheme:light}}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--tx);font-family:Cairo,system-ui,sans-serif;font-size:15px}
+#app{max-width:480px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}
+header h1{font-size:18px;margin:0;font-weight:800}header small{color:var(--mut);display:block;font-weight:400;font-size:12px}
+#view{flex:1;padding:4px 16px 90px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;max-width:480px;margin:0 auto;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;font:inherit;font-size:12px;cursor:pointer}
+nav button b{display:block;font-size:20px;font-weight:400}nav button.on{color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:26px;font-weight:800}.stat span{color:var(--mut);font-size:13px}
+h2{font-size:15px;margin:18px 0 8px;font-weight:600;color:var(--mut)}
+.mut{color:var(--mut);font-size:13px}
+button.btn,.btn{background:var(--ac);color:var(--acx);border:0;border-radius:10px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.g{background:none;color:var(--tx);border:1px solid var(--line)}.btn.s{padding:6px 10px;font-size:13px}.btn[disabled]{opacity:.4}
+.tag{font-size:12px;border-radius:20px;padding:2px 9px;border:1px solid currentColor}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+input,select{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;margin:4px 0 10px}
+label{font-size:13px;color:var(--mut)}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--ac)}
+.chart{display:flex;gap:8px;align-items:flex-end;height:90px;margin-top:8px}.chart div{flex:1;text-align:center;font-size:11px;color:var(--mut)}.chart i{display:block;background:var(--ac);border-radius:6px 6px 0 0;min-height:3px}
+.big{font-size:44px;font-weight:800;line-height:1}
+#modal{position:fixed;inset:0;background:#0009;display:none;align-items:flex-end;z-index:10}
+#modal.on{display:flex}#modal>div{background:var(--card);width:100%;max-width:480px;margin:0 auto;border-radius:18px 18px 0 0;padding:18px;max-height:85%;overflow:auto}
+.toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:8px 16px;border-radius:20px;z-index:20;font-size:14px}
+.login{padding:40px 20px}.login h1{font-size:30px;margin:0 0 4px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal"><div id="sheet"></div></div>
+<script>
+/* ============ 1) STORE: كل البيانات في مكان واحد. أي حقل جديد يتضاف في DEFAULTS من غير ما يبوّظ القديم ============ */
+const KEY='gympro.v1';
+const DAY=864e5, iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const today=()=>iso(new Date()), addDays=(s,n)=>iso(new Date(new Date(s+'T12:00').getTime()+n*DAY));
+const diff=(a,b)=>Math.round((new Date(a+'T12:00')-new Date(b+'T12:00'))/DAY);
+const uid=()=>Math.random().toString(36).slice(2,8);
+const DAYS=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+const EMPTY_GYM=()=>({name:'',plans:[],members:[],classes:[],bookings:[],attendance:[],payments:[],settings:{cancelHours:2,expiringDays:7}});
+function seed(){
+  const t=today(),g=EMPTY_GYM();g.name='جيم الأبطال';
+  g.plans=[{id:'p1',name:'شهري',days:30,price:400},{id:'p2',name:'3 شهور',days:90,price:1000},{id:'p3',name:'سنوي',days:365,price:3200}];
+  const ms=[['أحمد سامي','01012345678','p1',-25],['منى عادل','01123456789','p2',-60],['كريم حسن','01234567890','p1',-31],['سارة علي','01098765432','p3',-100],['يوسف محمود','01155556666','p1',-27],['هدى إبراهيم','01277778888','p2',-10],['عمر خالد','01011112222','p1',-5],['نور طارق','01544443333','p1',-29]];
+  ms.forEach((m,i)=>{const p=g.plans.find(x=>x.id===m[2]),s=addDays(t,m[3]);g.members.push({id:'m'+i,name:m[0],phone:m[1],planId:p.id,start:s,end:addDays(s,p.days),frozen:null});g.payments.push({id:uid(),memberId:'m'+i,amount:p.price,date:s,planId:p.id})});
+  g.classes=[['كارديو',new Date().getDay(),'18:00',12],['رفع أثقال',(new Date().getDay()+1)%7,'19:00',10],['يوغا',(new Date().getDay()+2)%7,'17:00',8],['كروس فيت',(new Date().getDay()+3)%7,'20:00',10]].map((c,i)=>({id:'c'+i,name:c[0],day:c[1],time:c[2],cap:c[3]}));
+  return g;
+}
+let DB;
+function load(){try{DB=JSON.parse(localStorage.getItem(KEY))}catch(e){DB=null}
+  if(!DB||!DB.gyms){const g=seed();DB={v:1,gyms:{g1:g},session:null}}
+  Object.values(DB.gyms).forEach(g=>{const d=EMPTY_GYM();for(const k in d)if(g[k]===undefined)g[k]=d[k];g.settings={...d.settings,...g.settings}})}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+const gym=()=>DB.gyms[DB.session.gymId];
+const me=()=>gym().members.find(m=>m.id===DB.session.memberId);
+const plan=(g,id)=>g.plans.find(p=>p.id===id);
+
+/* ============ 2) قواعد الأعمال (Services) ============ */
+function status(m,g=gym()){
+  if(m.frozen)return{k:'frozen',t:'مجمّد',c:'warn',left:diff(m.end,m.frozen)};
+  const left=diff(m.end,today());
+  if(left<0)return{k:'expired',t:'منتهي',c:'bad',left};
+  if(left<=g.settings.expiringDays)return{k:'soon',t:'قرب يخلص',c:'warn',left};
+  return{k:'active',t:'نشط',c:'ok',left}}
+const canBook=m=>['active','soon'].includes(status(m).k);
+function sessions(g){const out=[];for(let i=0;i<7;i++){const d=addDays(today(),i),wd=new Date(d+'T12:00').getDay();
+  g.classes.filter(c=>c.day===wd).forEach(c=>{const at=new Date(d+'T'+c.time);if(at>new Date())out.push({c,d,at})})}
+  return out.sort((a,b)=>a.at-b.at)}
+const booked=(g,cid,d)=>g.bookings.filter(b=>b.classId===cid&&b.date===d);
+function book(cid,d){const g=gym(),m=me(),c=g.classes.find(x=>x.id===cid);
+  if(!canBook(m))return toast('اشتراكك لا يسمح بالحجز. جدّد اشتراكك أولاً');
+  if(diff(m.end,d)<0)return toast('اشتراكك ينتهي قبل موعد الحصة');
+  if(booked(g,cid,d).length>=c.cap)return toast('الحصة مكتملة');
+  if(g.bookings.some(b=>b.memberId===m.id&&b.classId===cid&&b.date===d))return;
+  g.bookings.push({id:uid(),memberId:m.id,classId:cid,date:d});save();render();toast('تم الحجز')}
+function cancel(id){const g=gym(),b=g.bookings.find(x=>x.id===id),c=g.classes.find(x=>x.id===b.classId);
+  const hrs=(new Date(b.date+'T'+c.time)-new Date())/36e5;
+  if(hrs<g.settings.cancelHours)return toast('الإلغاء متاح قبل الحصة بـ '+g.settings.cancelHours+' ساعة على الأقل');
+  g.bookings=g.bookings.filter(x=>x.id!==id);save();render();toast('تم إلغاء الحجز')}
+function renew(mid,planId){const g=gym(),m=g.members.find(x=>x.id===mid),p=plan(g,planId);
+  const base=status(m).left>0&&!m.frozen?m.end:today();m.planId=p.id;m.end=addDays(base,p.days);
+  g.payments.push({id:uid(),memberId:mid,amount:p.price,date:today(),planId:p.id});save()}
+function freeze(mid){const m=gym().members.find(x=>x.id===mid);
+  if(m.frozen){m.end=addDays(m.end,diff(today(),m.frozen));m.frozen=null}else m.frozen=today();save()}
+
+/* ============ 3) UI helpers ============ */
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>n.toLocaleString('ar-EG')+' ج.م',num=n=>n.toLocaleString('ar-EG');
+const fmtD=s=>new Date(s+'T12:00').toLocaleDateString('ar-EG',{day:'numeric',month:'short'});
+const hm=t=>new Date('2000-01-01T'+t).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),2200)}
+function sheet(html){$('#sheet').innerHTML=html;$('#modal').classList.add('on')}
+function closeSheet(){$('#modal').classList.remove('on')}
+const val=id=>$('#'+id).value;
+const ACTIONS={};document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(el&&ACTIONS[el.dataset.a])ACTIONS[el.dataset.a](el.dataset,el);if(e.target.id==='modal')closeSheet()});
+
+/* ============ 4) FEATURES: لإضافة شاشة جديدة، ضيف عنصر واحد هنا فقط ============ */
+const FEATURES=[];
+const feature=f=>FEATURES.push(f);
+
+feature({id:'dash',role:'owner',label:'الرئيسية',icon:'◐',render(g){
+  const t=today(),mon=t.slice(0,7),st=g.members.map(m=>[m,status(m,g)]);
+  const rev=g.payments.filter(p=>p.date.startsWith(mon)).reduce((s,p)=>s+p.amount,0);
+  const soon=st.filter(([m,s])=>s.k==='soon'||s.k==='expired').sort((a,b)=>a[1].left-b[1].left);
+  const months=[...Array(6)].map((_,i)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-5+i);const k=iso(d).slice(0,7);return[d.toLocaleDateString('ar-EG',{month:'short'}),g.payments.filter(p=>p.date.startsWith(k)).reduce((s,p)=>s+p.amount,0)]});
+  const mx=Math.max(1,...months.map(x=>x[1]));
+  const cnt={};g.bookings.forEach(b=>cnt[b.classId]=(cnt[b.classId]||0)+1);
+  const top=g.classes.map(c=>[c,cnt[c.id]||0]).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  return`<div class="grid"><div class="stat"><b>${num(st.filter(x=>['active','soon'].includes(x[1].k)).length)}</b><span>مشترك نشط</span></div>
+  <div class="stat"><b>${num(g.attendance.filter(a=>a.date===t).length)}</b><span>حضور اليوم</span></div>
+  <div class="stat" style="grid-column:span 2"><b>${money(rev)}</b><span>إيرادات الشهر</span><div class="chart">${months.map(([l,v])=>`<div><i style="height:${v/mx*70}px"></i>${l}</div>`).join('')}</div></div></div>
+  <h2>اشتراكات تحتاج متابعة</h2>
+  ${soon.length?soon.map(([m,s])=>`<div class="card row"><div><b>${esc(m.name)}</b><div class="mut">${s.left<0?'انتهى من '+num(-s.left)+' يوم':'باقي '+num(s.left)+' يوم'}</div></div>
+  <a class="btn s g" target="_blank" rel="noopener" href="https://wa.me/2${m.phone}?text=${encodeURIComponent('أهلاً '+m.name+'، اشتراكك في '+g.name+(s.left<0?' انتهى':' هينتهي بعد '+s.left+' يوم')+'. يسعدنا تجديده.')}">واتساب</a></div>`).join(''):'<div class="card mut">لا توجد اشتراكات قريبة الانتهاء</div>'}
+  <h2>أكتر الحصص طلباً</h2>
+  <div class="card">${top.map(([c,n])=>`<div class="row" style="padding:4px 0"><span>${esc(c.name)}</span><span class="mut">${num(n)} حجز</span></div>`).join('')||'<span class="mut">لا توجد بيانات</span>'}</div>`}});
+
+feature({id:'members',role:'owner',label:'المشتركين',icon:'☰',render(g){
+  return`<div class="row" style="margin-bottom:10px"><input id="q" placeholder="ابحث بالاسم" oninput="filterM()" style="margin:0"><button class="btn" data-a="addMember">+ جديد</button></div>
+  <div id="ml">${g.members.map(m=>{const s=status(m,g),p=plan(g,m.planId);
+  return`<div class="card m" data-n="${esc(m.name)}"><div class="row"><div><b>${esc(m.name)}</b><div class="mut">${p?esc(p.name):''} · ينتهي ${fmtD(m.end)}</div></div><span class="tag ${s.c}">${s.t}</span></div>
+  <div class="row" style="margin-top:10px;justify-content:flex-start;flex-wrap:wrap"><button class="btn s" data-a="renewM" data-id="${m.id}">تجديد</button>
+  <button class="btn s g" data-a="freezeM" data-id="${m.id}">${m.frozen?'إلغاء التجميد':'تجميد'}</button>
+  <button class="btn s g" data-a="checkin" data-id="${m.id}">حضور</button></div></div>`}).join('')||'<div class="card mut">لا يوجد مشتركين بعد. اضغط + جديد</div>'}</div>`}});
+function filterM(){const q=val('q');document.querySelectorAll('.m').forEach(e=>e.style.display=e.dataset.n.includes(q)?'':'none')}
+const planOpts=g=>g.plans.map(p=>`<option value="${p.id}">${esc(p.name)} - ${money(p.price)}</option>`).join('');
+ACTIONS.addMember=()=>{const g=gym();if(!g.plans.length)return toast('أضف باقة أولاً من شاشة الباقات');
+  sheet(`<h2 style="margin-top:0">مشترك جديد</h2><label>الاسم</label><input id="n"><label>رقم الموبايل</label><input id="ph" inputmode="tel" placeholder="01xxxxxxxxx"><label>الباقة (الدفع كاش يتسجل تلقائياً)</label><select id="pl">${planOpts(g)}</select><button class="btn" data-a="saveMember">حفظ</button>`)};
+ACTIONS.saveMember=()=>{const g=gym();if(!val('n').trim()||!/^01\d{9}$/.test(val('ph')))return toast('اكتب الاسم ورقم موبايل صحيح');
+  const m={id:'m'+uid(),name:val('n').trim(),phone:val('ph'),planId:val('pl'),start:today(),end:today(),frozen:null};g.members.push(m);renew(m.id,val('pl'));closeSheet();render();toast('تمت الإضافة')};
+ACTIONS.renewM=d=>{const g=gym();sheet(`<h2 style="margin-top:0">تجديد الاشتراك</h2><label>الباقة</label><select id="pl">${planOpts(g)}</select><button class="btn" data-a="doRenew" data-id="${d.id}">تسجيل الدفع والتجديد</button>`)};
+ACTIONS.doRenew=d=>{renew(d.id,val('pl'));closeSheet();render();toast('تم التجديد')};
+ACTIONS.freezeM=d=>{freeze(d.id);render();toast('تم')};
+ACTIONS.checkin=d=>{const g=gym(),m=g.members.find(x=>x.id===d.id);if(!canBook(m))return toast('اشتراك '+m.name+' غير ساري');
+  if(g.attendance.some(a=>a.memberId===m.id&&a.date===today()))return toast('الحضور مسجل بالفعل');
+  g.attendance.push({memberId:m.id,date:today()});save();toast('تم تسجيل حضور '+m.name)};
+
+feature({id:'classes',role:'owner',label:'الحصص',icon:'▦',render(g){
+  return`<div class="row" style="margin-bottom:10px"><span class="mut">جدول الحصص الأسبوعي</span><button class="btn" data-a="addClass">+ حصة</button></div>
+  ${g.classes.map(c=>`<div class="card row"><div><b>${esc(c.name)}</b><div class="mut">${DAYS[c.day]} ${hm(c.time)} · ${num(c.cap)} مكان</div></div><button class="btn s g" data-a="delClass" data-id="${c.id}">حذف</button></div>`).join('')||'<div class="card mut">لا توجد حصص</div>'}`}});
+ACTIONS.addClass=()=>sheet(`<h2 style="margin-top:0">حصة جديدة</h2><label>الاسم</label><input id="n"><label>اليوم</label><select id="d">${DAYS.map((d,i)=>`<option value="${i}">${d}</option>`).join('')}</select><label>الوقت</label><input id="t" type="time" value="18:00"><label>عدد الأماكن</label><input id="cp" type="number" value="10"><button class="btn" data-a="saveClass">حفظ</button>`);
+ACTIONS.saveClass=()=>{if(!val('n').trim())return toast('اكتب اسم الحصة');gym().classes.push({id:'c'+uid(),name:val('n').trim(),day:+val('d'),time:val('t'),cap:+val('cp')||10});save();closeSheet();render()};
+ACTIONS.delClass=d=>{const g=gym();g.classes=g.classes.filter(c=>c.id!==d.id);g.bookings=g.bookings.filter(b=>b.classId!==d.id);save();render()};
+
+feature({id:'plans',role:'owner',label:'الباقات',icon:'◈',render(g){
+  return`<div class="row" style="margin-bottom:10px"><span class="mut">أنواع الاشتراك وأسعارها</span><button class="btn" data-a="addPlan">+ باقة</button></div>
+  ${g.plans.map(p=>`<div class="card row"><div><b>${esc(p.name)}</b><div class="mut">${num(p.days)} يوم</div></div><b>${money(p.price)}</b></div>`).join('')}
+  <h2>الإعدادات</h2><div class="card"><label>الإلغاء قبل الحصة بـ (ساعات)</label><input id="ch" type="number" value="${g.settings.cancelHours}">
+  <label>التنبيه قبل انتهاء الاشتراك بـ (أيام)</label><input id="ed" type="number" value="${g.settings.expiringDays}"><button class="btn" data-a="saveSet">حفظ الإعدادات</button></div>
+  <div class="card"><button class="btn g" data-a="resetDemo">إعادة البيانات التجريبية</button></div>`}});
+ACTIONS.addPlan=()=>sheet(`<h2 style="margin-top:0">باقة جديدة</h2><label>الاسم</label><input id="n"><label>المدة بالأيام</label><input id="d" type="number" value="30"><label>السعر</label><input id="p" type="number"><button class="btn" data-a="savePlan">حفظ</button>`);
+ACTIONS.savePlan=()=>{if(!val('n').trim()||!+val('d')||!+val('p'))return toast('أكمل البيانات');gym().plans.push({id:'p'+uid(),name:val('n').trim(),days:+val('d'),price:+val('p')});save();closeSheet();render()};
+ACTIONS.saveSet=()=>{const s=gym().settings;s.cancelHours=+val('ch')||0;s.expiringDays=+val('ed')||7;save();toast('تم الحفظ')};
+ACTIONS.resetDemo=()=>{DB.gyms[DB.session.gymId]=Object.assign(seed(),{});save();render();toast('تمت الإعادة')};
+
+feature({id:'sub',role:'member',label:'اشتراكي',icon:'◐',render(g){
+  const m=me(),s=status(m,g),p=plan(g,m.planId),total=p?p.days:30,pct=Math.max(0,Math.min(100,s.left/total*100));
+  return`<div class="card"><div class="row"><span class="mut">${esc(g.name)}</span><span class="tag ${s.c}">${s.t}</span></div>
+  <div class="big ${s.c}" style="margin-top:12px">${s.left<0?'0':num(s.left)}</div><div class="mut">${s.left<0?'انتهى اشتراكك منذ '+num(-s.left)+' يوم':'يوم متبقي'}</div>
+  <div class="bar"><i style="width:${pct}%"></i></div>
+  <div class="row mut" style="margin-top:8px"><span>${fmtD(m.start)}</span><span>${m.frozen?'مجمّد':'ينتهي '+fmtD(m.end)}</span></div></div>
+  <div class="card"><b>${p?esc(p.name):'-'}</b><div class="mut">للتجديد تواصل مع إدارة الجيم</div></div>
+  ${s.k==='soon'||s.k==='expired'?`<div class="card ${s.c}">${s.k==='soon'?'اشتراكك قرب يخلص، جدّده عشان متفقدش حجوزاتك':'جدّد اشتراكك عشان تقدر تحجز'}</div>`:''}`}});
+
+feature({id:'book',role:'member',label:'احجز',icon:'▦',render(g){
+  const m=me(),ok=canBook(m);
+  return(ok?'':'<div class="card bad">اشتراكك لا يسمح بالحجز حالياً</div>')+(sessions(g).map(({c,d,at})=>{
+  const bs=booked(g,c.id,d),mine=bs.find(b=>b.memberId===m.id),full=bs.length>=c.cap;
+  return`<div class="card row"><div><b>${esc(c.name)}</b><div class="mut">${DAYS[at.getDay()]} ${fmtD(d)} · ${hm(c.time)}</div><div class="mut">${num(bs.length)}/${num(c.cap)} محجوز</div></div>
+  ${mine?`<button class="btn s g" data-a="cancelB" data-id="${mine.id}">إلغاء</button>`:`<button class="btn s" ${full||!ok?'disabled':''} data-a="bookB" data-c="${c.id}" data-d="${d}">${full?'مكتملة':'احجز'}</button>`}</div>`}).join('')||'<div class="card mut">لا توجد حصص قادمة</div>')}});
+ACTIONS.bookB=d=>book(d.c,d.d);ACTIONS.cancelB=d=>cancel(d.id);
+
+feature({id:'mine',role:'member',label:'حجوزاتي',icon:'✓',render(g){
+  const m=me(),list=g.bookings.filter(b=>b.memberId===m.id&&b.date>=today()).sort((a,b)=>a.date.localeCompare(b.date));
+  return list.map(b=>{const c=g.classes.find(x=>x.id===b.classId);return`<div class="card row"><div><b>${esc(c.name)}</b><div class="mut">${fmtD(b.date)} · ${hm(c.time)}</div></div><button class="btn s g" data-a="cancelB" data-id="${b.id}">إلغاء</button></div>`}).join('')||'<div class="card mut">ما عندكش حجوزات. افتح شاشة احجز</div>'}});
+
+/* ============ 5) APP SHELL: دخول + تنقل ============ */
+let tab=null;
+function render(){const A=$('#app');
+  if(!DB.session){const gs=Object.entries(DB.gyms);
+    A.innerHTML=`<div class="login"><h1>جيم برو</h1><p class="mut">إدارة الجيم والحجز في مكان واحد</p>
+    <label>اختر الجيم</label><select id="gs">${gs.map(([i,g])=>`<option value="${i}">${esc(g.name)}</option>`).join('')}</select>
+    <button class="btn" style="width:100%;margin-bottom:10px" data-a="loginOwner">دخول كصاحب جيم</button>
+    <label>أو ادخل كمتدرب</label><select id="ms"></select>
+    <button class="btn g" style="width:100%" data-a="loginMember">دخول كمتدرب</button>
+    <h2>جيم جديد؟</h2><input id="ng" placeholder="اسم جيمك"><button class="btn g" style="width:100%" data-a="newGym">إنشاء جيم جديد</button></div>`;
+    const fill=()=>$('#ms').innerHTML=DB.gyms[val('gs')].members.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');fill();$('#gs').onchange=fill;return}
+  const g=gym(),role=DB.session.role,fs=FEATURES.filter(f=>f.role===role);
+  if(!fs.find(f=>f.id===tab))tab=fs[0].id;
+  const cur=fs.find(f=>f.id===tab);
+  A.innerHTML=`<header><h1>${esc(g.name)}<small>${role==='owner'?'لوحة صاحب الجيم':esc(me().name)}</small></h1><button class="btn s g" data-a="logout">خروج</button></header>
+  <div id="view">${cur.render(g)}</div><nav>${fs.map(f=>`<button class="${f.id===tab?'on':''}" data-a="go" data-id="${f.id}"><b>${f.icon}</b>${f.label}</button>`).join('')}</nav>`}
+ACTIONS.go=d=>{tab=d.id;render()};
+ACTIONS.logout=()=>{DB.session=null;tab=null;save();render()};
+ACTIONS.loginOwner=()=>{DB.session={gymId:val('gs'),role:'owner'};tab=null;save();render()};
+ACTIONS.loginMember=()=>{const g=DB.gyms[val('gs')];if(!g.members.length)return toast('لا يوجد متدربين في هذا الجيم');DB.session={gymId:val('gs'),role:'member',memberId:val('ms')};tab=null;save();render()};
+ACTIONS.newGym=()=>{if(!val('ng').trim())return toast('اكتب اسم الجيم');const g=EMPTY_GYM();g.name=val('ng').trim();const id='g'+uid();DB.gyms[id]=g;DB.session={gymId:id,role:'owner'};tab=null;save();render()};
+load();render();
+</script>
+</body>
+</html>

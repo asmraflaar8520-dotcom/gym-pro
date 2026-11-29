@@ -1,0 +1,375 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Gym Pro (جيم برو)
+// ===============================================================
+//
+// Collection: users/{uid}
+//   - uid: string (immutable)
+//   - email: string (valid email)
+//   - displayName: string (1..80)
+//   - gymId: string | null
+//   - role: 'owner' | 'receptionist' | 'coach' | 'member' | null
+//   - memberId: string | null (optional)
+//   - createdAt: string (immutable)
+//
+// Collection: gyms/{gymId}
+//   - id: string (immutable)
+//   - name: string (1..80)
+//   - ownerUid: string (immutable)
+//   - inviteCode: string (4..20)
+//   - settings: map { cancelHours, expiringDays, countryCode, currency, defaultMaxFreezeDays }
+//   - createdAt: string (immutable)
+//
+// Subcollection: gyms/{gymId}/staff/{staffUid}
+//   - uid, email, name, role ('owner' | 'receptionist' | 'coach'), active (bool), createdAt
+//
+// Subcollection: gyms/{gymId}/plans/{planId}
+//   - id, name, type ('duration' | 'sessions'), days, sessionsCount, price, maxFreezeDays, archived, createdAt
+//
+// Subcollection: gyms/{gymId}/members/{memberId}
+//   - id, name, phone, planId, planName, planType, startDate, endDate,
+//     remainingSessions, frozenAt, frozenDaysUsed, debtAmount, qrToken, archived, uid, createdAt
+//
+// Subcollection: gyms/{gymId}/classes/{classId}
+//   - id, name, dayOfWeek (0..6), time ('HH:MM'), capacity, coachId, coachName, archived, createdAt
+//
+// Subcollection: gyms/{gymId}/bookings/{bookingId}
+//   - id, memberId, memberName, classId, className, date, time,
+//     status ('booked' | 'waitlist' | 'attended' | 'noshow' | 'cancelled'), createdAt
+//
+// Subcollection: gyms/{gymId}/attendance/{attendanceId}
+//   - id, memberId, memberName, date, timestamp, method ('qr' | 'manual'), recordedByUid
+//
+// Subcollection: gyms/{gymId}/payments/{paymentId} (Immutable financial ledger; void-only)
+//   - id, memberId, memberName, planId, planName, totalAmount, paidAmount, remainingAmount,
+//     method ('cash' | 'vodafone_cash' | 'instapay' | 'card'), date, shiftId,
+//     recordedByUid, recordedByName, voided, voidReason, createdAt
+//
+// Subcollection: gyms/{gymId}/expenses/{expenseId}
+//   - id, title, category, amount, date, shiftId, recordedByUid, recordedByName, createdAt
+//
+// Subcollection: gyms/{gymId}/shifts/{shiftId}
+//   - id, openedByUid, openedByName, openedAt, openingCash, closedAt, closedByUid,
+//     expectedCash, actualCash, status ('open' | 'closed'), notes
+//
+// Subcollection: gyms/{gymId}/monthlyStats/{monthKey}
+//   - monthKey, totalRevenue, totalExpenses, paymentsCount, newMembersCount, attendanceCount
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 10000000;
+    }
+
+    function isPosNumber(val) {
+      return (val is int || val is float) && val > 0 && val <= 10000000;
+    }
+
+    function isGymOwner(gymId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/gyms/$(gymId)) &&
+        get(/databases/$(database)/documents/gyms/$(gymId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isGymStaff(gymId) {
+      return isGymOwner(gymId) || (
+        isAuthenticated() &&
+        exists(/databases/$(database)/documents/gyms/$(gymId)/staff/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/gyms/$(gymId)/staff/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/gyms/$(gymId)/staff/$(request.auth.uid)).data.role in ['owner', 'receptionist']
+      );
+    }
+
+    function isGymMemberUser(gymId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.gymId == gymId;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+    function isValidUserProfile(data) {
+      return hasOnlyAllowedFields(['uid', 'email', 'displayName', 'gymId', 'role', 'memberId', 'createdAt']) &&
+        hasRequiredFields(['uid', 'email', 'displayName', 'gymId', 'role', 'createdAt']) &&
+        data.uid == request.auth.uid &&
+        validStr(data.email, 3, 120) &&
+        validStr(data.displayName, 1, 80) &&
+        (data.gymId == null || validStr(data.gymId, 1, 64)) &&
+        (data.role == null || data.role in ['owner', 'receptionist', 'coach', 'member']) &&
+        validStr(data.createdAt, 10, 40);
+    }
+
+    function isValidGym(data) {
+      return hasOnlyAllowedFields(['id', 'name', 'ownerUid', 'inviteCode', 'settings', 'createdAt']) &&
+        hasRequiredFields(['id', 'name', 'ownerUid', 'inviteCode', 'settings', 'createdAt']) &&
+        validStr(data.name, 2, 80) &&
+        validStr(data.ownerUid, 1, 128) &&
+        validStr(data.inviteCode, 4, 24) &&
+        data.settings is map &&
+        data.settings.keys().hasOnly(['cancelHours', 'expiringDays', 'countryCode', 'currency', 'defaultMaxFreezeDays']) &&
+        isNonNegNumber(data.settings.cancelHours) &&
+        isNonNegNumber(data.settings.expiringDays) &&
+        validStr(data.settings.countryCode, 1, 5) &&
+        validStr(data.settings.currency, 1, 10) &&
+        isNonNegNumber(data.settings.defaultMaxFreezeDays);
+    }
+
+    function isValidPlan(data) {
+      return hasOnlyAllowedFields(['id', 'name', 'type', 'days', 'sessionsCount', 'price', 'maxFreezeDays', 'archived', 'createdAt']) &&
+        hasRequiredFields(['id', 'name', 'type', 'days', 'sessionsCount', 'price', 'maxFreezeDays', 'archived', 'createdAt']) &&
+        validStr(data.name, 1, 80) &&
+        data.type in ['duration', 'sessions'] &&
+        isPosNumber(data.days) &&
+        isNonNegNumber(data.sessionsCount) &&
+        isPosNumber(data.price) &&
+        isNonNegNumber(data.maxFreezeDays) &&
+        data.archived is bool;
+    }
+
+    function isValidMember(data) {
+      return hasOnlyAllowedFields([
+          'id', 'name', 'phone', 'planId', 'planName', 'planType',
+          'startDate', 'endDate', 'remainingSessions', 'frozenAt',
+          'frozenDaysUsed', 'debtAmount', 'qrToken', 'archived', 'uid', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'name', 'phone', 'planId', 'planName', 'planType',
+          'startDate', 'endDate', 'frozenDaysUsed', 'debtAmount', 'qrToken', 'archived', 'createdAt'
+        ]) &&
+        validStr(data.name, 1, 100) &&
+        validStr(data.phone, 6, 20) &&
+        data.planType in ['duration', 'sessions'] &&
+        validStr(data.startDate, 10, 10) &&
+        validStr(data.endDate, 10, 10) &&
+        isNonNegNumber(data.frozenDaysUsed) &&
+        isNonNegNumber(data.debtAmount) &&
+        validStr(data.qrToken, 6, 100) &&
+        data.archived is bool;
+    }
+
+    function isValidClass(data) {
+      return hasOnlyAllowedFields(['id', 'name', 'dayOfWeek', 'time', 'capacity', 'coachId', 'coachName', 'archived', 'createdAt']) &&
+        hasRequiredFields(['id', 'name', 'dayOfWeek', 'time', 'capacity', 'archived', 'createdAt']) &&
+        validStr(data.name, 1, 80) &&
+        data.dayOfWeek is int && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
+        validStr(data.time, 5, 5) &&
+        isPosNumber(data.capacity) &&
+        data.archived is bool;
+    }
+
+    function isValidBooking(data) {
+      return hasOnlyAllowedFields(['id', 'memberId', 'memberName', 'classId', 'className', 'date', 'time', 'status', 'createdAt']) &&
+        hasRequiredFields(['id', 'memberId', 'memberName', 'classId', 'className', 'date', 'time', 'status', 'createdAt']) &&
+        validStr(data.memberId, 1, 64) &&
+        validStr(data.classId, 1, 64) &&
+        validStr(data.date, 10, 10) &&
+        data.status in ['booked', 'waitlist', 'attended', 'noshow', 'cancelled'];
+    }
+
+    function isValidAttendance(data) {
+      return hasOnlyAllowedFields(['id', 'memberId', 'memberName', 'date', 'timestamp', 'method', 'recordedByUid']) &&
+        hasRequiredFields(['id', 'memberId', 'memberName', 'date', 'timestamp', 'method', 'recordedByUid']) &&
+        data.method in ['qr', 'manual'] &&
+        data.recordedByUid == request.auth.uid;
+    }
+
+    function isValidPayment(data) {
+      return hasOnlyAllowedFields([
+          'id', 'memberId', 'memberName', 'planId', 'planName',
+          'totalAmount', 'paidAmount', 'remainingAmount', 'method',
+          'date', 'shiftId', 'recordedByUid', 'recordedByName', 'voided', 'voidReason', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'memberId', 'memberName', 'planId', 'planName',
+          'totalAmount', 'paidAmount', 'remainingAmount', 'method',
+          'date', 'recordedByUid', 'recordedByName', 'voided', 'createdAt'
+        ]) &&
+        isNonNegNumber(data.totalAmount) &&
+        isNonNegNumber(data.paidAmount) &&
+        isNonNegNumber(data.remainingAmount) &&
+        data.method in ['cash', 'vodafone_cash', 'instapay', 'card'] &&
+        data.voided is bool;
+    }
+
+    function isValidExpense(data) {
+      return hasOnlyAllowedFields(['id', 'title', 'category', 'amount', 'date', 'shiftId', 'recordedByUid', 'recordedByName', 'createdAt']) &&
+        hasRequiredFields(['id', 'title', 'category', 'amount', 'date', 'recordedByUid', 'recordedByName', 'createdAt']) &&
+        validStr(data.title, 1, 120) &&
+        data.category in ['rent', 'utilities', 'salaries', 'maintenance', 'other'] &&
+        isPosNumber(data.amount) &&
+        data.recordedByUid == request.auth.uid;
+    }
+
+    function isValidShift(data) {
+      return hasOnlyAllowedFields([
+          'id', 'openedByUid', 'openedByName', 'openedAt', 'openingCash',
+          'closedAt', 'closedByUid', 'expectedCash', 'actualCash', 'status', 'notes'
+        ]) &&
+        hasRequiredFields(['id', 'openedByUid', 'openedByName', 'openedAt', 'openingCash', 'expectedCash', 'status']) &&
+        isNonNegNumber(data.openingCash) &&
+        isNonNegNumber(data.expectedCash) &&
+        data.status in ['open', 'closed'];
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidUserProfile(request.resource.data) && (
+        request.resource.data.role == null ||
+        request.resource.data.role == 'member' ||
+        (request.resource.data.role == 'owner' && request.resource.data.gymId != null)
+      );
+      allow update: if isOwner(uid) &&
+        isValidUserProfile(request.resource.data) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+        // Prevent self-escalation to owner of an existing gym they don't own
+        (request.resource.data.role == resource.data.role ||
+         request.resource.data.role == 'member' ||
+         (request.resource.data.role == 'owner' && isGymOwner(request.resource.data.gymId)));
+    }
+
+    match /gyms/{gymId} {
+      allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
+      allow create: if isAuthenticated() &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        isValidGym(request.resource.data);
+      allow update: if isGymOwner(gymId) &&
+        isValidGym(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt']);
+
+      match /staff/{staffUid} {
+        allow read: if isGymOwner(gymId) || isOwner(staffUid);
+        allow create, update: if isGymOwner(gymId) &&
+          hasOnlyAllowedFields(['uid', 'email', 'name', 'role', 'active', 'createdAt']) &&
+          request.resource.data.role in ['owner', 'receptionist', 'coach'] &&
+          request.resource.data.active is bool;
+        allow delete: if isGymOwner(gymId) && staffUid != request.auth.uid;
+      }
+
+      match /plans/{planId} {
+        allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
+        allow create: if isGymOwner(gymId) && isValidPlan(request.resource.data);
+        allow update: if isGymOwner(gymId) &&
+          isValidPlan(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+      }
+
+      match /members/{memberId} {
+        // PII protection: staff can read all gym members; a member can read only their own linked doc
+        allow read: if isGymStaff(gymId) ||
+          (isAuthenticated() && resource.data.uid == request.auth.uid);
+        allow create: if isGymStaff(gymId) && isValidMember(request.resource.data);
+        allow update: if isGymStaff(gymId) &&
+          isValidMember(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+      }
+
+      match /classes/{classId} {
+        allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
+        allow create: if isGymStaff(gymId) && isValidClass(request.resource.data);
+        allow update: if isGymStaff(gymId) &&
+          isValidClass(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+      }
+
+      match /bookings/{bookingId} {
+        allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
+        allow create: if (isGymStaff(gymId) || isGymMemberUser(gymId)) &&
+          isValidBooking(request.resource.data);
+        allow update: if (isGymStaff(gymId) || isGymMemberUser(gymId)) &&
+          isValidBooking(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'memberId', 'classId', 'date', 'createdAt']);
+      }
+
+      match /attendance/{attendanceId} {
+        allow read: if isGymStaff(gymId) ||
+          (isAuthenticated() && resource.data.memberId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId);
+        allow create: if isGymStaff(gymId) && isValidAttendance(request.resource.data);
+      }
+
+      match /payments/{paymentId} {
+        allow read: if isGymStaff(gymId) ||
+          (isAuthenticated() && resource.data.memberId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId);
+        allow create: if isGymStaff(gymId) &&
+          isValidPayment(request.resource.data) &&
+          request.resource.data.voided == false &&
+          request.resource.data.recordedByUid == request.auth.uid;
+        // Only owner can void a payment; all financial amounts remain immutable
+        allow update: if isGymOwner(gymId) &&
+          isValidPayment(request.resource.data) &&
+          areImmutableFieldsUnchanged([
+            'id', 'memberId', 'planId', 'totalAmount', 'paidAmount',
+            'remainingAmount', 'method', 'date', 'shiftId', 'recordedByUid', 'createdAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isGymStaff(gymId);
+        allow create: if isGymStaff(gymId) && isValidExpense(request.resource.data);
+        allow delete: if isGymOwner(gymId);
+      }
+
+      match /shifts/{shiftId} {
+        allow read: if isGymStaff(gymId);
+        allow create: if isGymStaff(gymId) &&
+          isValidShift(request.resource.data) &&
+          request.resource.data.openedByUid == request.auth.uid &&
+          request.resource.data.status == 'open';
+        allow update: if isGymStaff(gymId) &&
+          isValidShift(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'openedByUid', 'openedAt', 'openingCash']);
+      }
+
+      match /monthlyStats/{monthKey} {
+        allow read: if isGymOwner(gymId);
+        allow create, update: if isGymStaff(gymId) &&
+          hasOnlyAllowedFields(['monthKey', 'totalRevenue', 'totalExpenses', 'paymentsCount', 'newMembersCount', 'attendanceCount']) &&
+          isNonNegNumber(request.resource.data.totalRevenue) &&
+          isNonNegNumber(request.resource.data.totalExpenses) &&
+          isNonNegNumber(request.resource.data.paymentsCount) &&
+          isNonNegNumber(request.resource.data.newMembersCount) &&
+          isNonNegNumber(request.resource.data.attendanceCount);
+      }
+    }
+  }
+}

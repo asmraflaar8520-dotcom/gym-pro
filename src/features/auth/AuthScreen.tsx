@@ -1,0 +1,195 @@
+import React, { useEffect, useState } from 'react';
+import { Dumbbell, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { useApp } from '@/app/AppContext';
+import type { Member } from '@/domain/models/types';
+import { useToast } from '@/shared/components/Toast';
+
+export function AuthScreen() {
+  const { isDemoMode, loginFirebase, registerOwnerFirebase, loginDemoAs, repo } = useApp();
+  const { showToast } = useToast();
+
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [gymName, setGymName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const [demoMembers, setDemoMembers] = useState<Member[]>([]);
+  const [selectedMemberId, setSelectedMemberId] = useState('');
+
+  useEffect(() => {
+    if (!isDemoMode) return;
+    return repo.subscribeMembers('demo-gym', (list) => {
+      setDemoMembers(list);
+      if (list[0] && !selectedMemberId) setSelectedMemberId(list[0].id);
+    });
+  }, [isDemoMode, repo, selectedMemberId]);
+
+  const handleFirebaseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      if (mode === 'login') {
+        await loginFirebase(email.trim(), password);
+      } else {
+        if (!name.trim() || !gymName.trim()) {
+          showToast('أدخل اسمك واسم الجيم', 'error');
+          setBusy(false);
+          return;
+        }
+        await registerOwnerFirebase(email.trim(), password, name.trim(), gymName.trim());
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تسجيل الدخول', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 p-4 text-slate-100">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20">
+            <Dumbbell className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold text-slate-100">جيم برو</h1>
+            <p className="text-xs text-slate-400">نظام إدارة الجيم والعضويات السحابي</p>
+          </div>
+        </div>
+
+        {isDemoMode ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
+              وضع العرض التجريبي المحلي — يمكنك تجربة كل الصلاحيات فوراً أو إضافة مفاتيح Firebase في{' '}
+              <code className="rounded bg-slate-950 px-1 py-0.5">.env</code> للتشغيل السحابي.
+            </div>
+
+            <button
+              type="button"
+              onClick={() => loginDemoAs('owner')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 text-sm font-extrabold text-slate-950 transition hover:bg-amber-400"
+            >
+              <ShieldCheck className="h-5 w-5" />
+              <span>دخول كصاحب الجيم (Owner)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => loginDemoAs('receptionist')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+            >
+              <UserCheck className="h-5 w-5 text-emerald-400" />
+              <span>دخول كموظف استقبال (Receptionist)</span>
+            </button>
+
+            <div className="border-t border-slate-800 pt-4">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                أو ادخل كمتدرب (Member Portal)
+              </label>
+              <select
+                value={selectedMemberId}
+                onChange={(e) => setSelectedMemberId(e.target.value)}
+                className="mb-2.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+              >
+                {demoMembers.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.planName})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!selectedMemberId}
+                onClick={() => loginDemoAs('member', selectedMemberId)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+              >
+                <Users className="h-4 w-4 text-amber-400" />
+                <span>دخول بوابة المتدرب</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleFirebaseSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-950 p-1">
+              <button
+                type="button"
+                onClick={() => setMode('login')}
+                className={`rounded-lg py-2 text-xs font-bold ${
+                  mode === 'login' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
+                }`}
+              >
+                تسجيل الدخول
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('register')}
+                className={`rounded-lg py-2 text-xs font-bold ${
+                  mode === 'register' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'
+                }`}
+              >
+                تسجيل جيم جديد
+              </button>
+            </div>
+
+            {mode === 'register' && (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-400">اسم صاحب الجيم</label>
+                  <input
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-slate-400">اسم الجيم</label>
+                  <input
+                    required
+                    value={gymName}
+                    onChange={(e) => setGymName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm"
+                  />
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">البريد الإلكتروني</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">كلمة المرور</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-xl bg-amber-500 py-3 text-sm font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+            >
+              {busy ? 'جاري التنفيذ...' : mode === 'login' ? 'دخول' : 'إنشاء الجيم والبدء'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
