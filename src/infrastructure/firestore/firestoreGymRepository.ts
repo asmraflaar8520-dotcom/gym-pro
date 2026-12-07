@@ -2,11 +2,13 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -15,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import type {
   AttendanceRecord,
+  AuditLogEntry,
   Booking,
   ClassSession,
   Expense,
@@ -29,8 +32,16 @@ import type {
   StaffMember,
 } from '@/domain/models/types';
 import { addDaysIso, currentMonthKey, todayIso } from '@/domain/services/dateUtils';
+import { computeMemberDebt } from '@/domain/services/ledgerService';
 import { calculateRenewal } from '@/domain/services/subscriptionService';
 import type { CreateMemberPayload, IGymRepository, RenewMemberPayload } from '../gymRepository';
+
+/** gyms/{gymId}/sessionCounters/{classId}_{date} — transactional seat counter. */
+interface SessionCounter {
+  classId: string;
+  date: string;
+  bookedCount: number;
+}
 
 export class FirestoreGymRepository implements IGymRepository {
   constructor(private readonly db: Firestore) {}
@@ -99,6 +110,8 @@ export class FirestoreGymRepository implements IGymRepository {
       recordedByUid: payload.recordedByUid,
       recordedByName: payload.recordedByName,
       voided: false,
+      kind: 'subscription',
+      reversesPaymentId: null,
       createdAt: nowIso,
     };
 
@@ -145,6 +158,8 @@ export class FirestoreGymRepository implements IGymRepository {
       recordedByUid: payload.recordedByUid,
       recordedByName: payload.recordedByName,
       voided: false,
+      kind: 'subscription',
+      reversesPaymentId: null,
       createdAt: nowIso,
     };
 
@@ -204,6 +219,8 @@ export class FirestoreGymRepository implements IGymRepository {
       recordedByUid,
       recordedByName,
       voided: false,
+      kind: 'debt_settlement',
+      reversesPaymentId: null,
       createdAt: nowIso,
     } satisfies Payment);
     batch.set(
@@ -277,11 +294,40 @@ export class FirestoreGymRepository implements IGymRepository {
 
   async createBooking(gymId: string, booking: Omit<Booking, 'id' | 'createdAt'>): Promise<void> {
     const ref = doc(this.gymCol(gymId, 'bookings'));
-    await setDoc(ref, {
-      ...booking,
-      id: ref.id,
-      createdAt: new Date().toISOString(),
-    } satisfies Booking);
+    const classRef = this.gymDoc(gymId, 'classes', booking.classId);
+    const counterRef = this.gymDoc(gymId, 'sessionCounters', `${booking.classId}_${booking.date}`);
+    const createdAt = new Date().toISOString();
+
+    // Race-proof backstop: the web SDK's transactions can only read single
+    // documents, so capacity is enforced through a per-session counter doc
+    // that is read and incremented inside the same transaction. Two
+    // simultaneous bookings for the last seat cannot both land as 'booked':
+    // the loser is written as 'waitlist' instead.
+    await runTransaction(this.db, async (tx) => {
+      let status = booking.status;
+      if (status === 'booked') {
+        const classSnap = await tx.get(classRef);
+        const counterSnap = await tx.get(counterRef);
+        const bookedCount = counterSnap.exists()
+          ? (counterSnap.data() as SessionCounter).bookedCount
+          : 0;
+        if (classSnap.exists() && bookedCount >= (classSnap.data() as ClassSession).capacity) {
+          status = 'waitlist';
+        }
+        if (status === 'booked') {
+          tx.set(
+            counterRef,
+            {
+              classId: booking.classId,
+              date: booking.date,
+              bookedCount: bookedCount + 1,
+            } satisfies SessionCounter,
+            { merge: true },
+          );
+        }
+      }
+      tx.set(ref, { ...booking, status, id: ref.id, createdAt } satisfies Booking);
+    });
   }
 
   async updateBookingStatus(
@@ -289,7 +335,38 @@ export class FirestoreGymRepository implements IGymRepository {
     bookingId: string,
     status: Booking['status'],
   ): Promise<void> {
-    await updateDoc(this.gymDoc(gymId, 'bookings', bookingId), { status });
+    const bookingRef = this.gymDoc(gymId, 'bookings', bookingId);
+
+    // Keeps the session counter in step with the booking's status: entering
+    // 'booked' takes a seat, leaving it frees one.
+    await runTransaction(this.db, async (tx) => {
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) return;
+      const booking = bookingSnap.data() as Booking;
+      if (booking.status === status) return;
+
+      const affectsCounter = booking.status === 'booked' || status === 'booked';
+      let counterRef: ReturnType<typeof this.gymDoc> | null = null;
+      let bookedCount = 0;
+      if (affectsCounter) {
+        counterRef = this.gymDoc(gymId, 'sessionCounters', `${booking.classId}_${booking.date}`);
+        const counterSnap = await tx.get(counterRef);
+        bookedCount = counterSnap.exists() ? (counterSnap.data() as SessionCounter).bookedCount : 0;
+      }
+
+      tx.update(bookingRef, { status });
+      if (counterRef) {
+        tx.set(
+          counterRef,
+          {
+            classId: booking.classId,
+            date: booking.date,
+            bookedCount: status === 'booked' ? bookedCount + 1 : Math.max(0, bookedCount - 1),
+          } satisfies SessionCounter,
+          { merge: true },
+        );
+      }
+    });
   }
 
   subscribeTodayAttendance(
@@ -312,38 +389,59 @@ export class FirestoreGymRepository implements IGymRepository {
     method: 'qr' | 'manual',
     recordedByUid: string,
   ): Promise<void> {
-    const ref = doc(this.gymCol(gymId, 'attendance'));
+    const today = todayIso();
     const monthKey = currentMonthKey();
-    const batch = writeBatch(this.db);
-    batch.set(ref, {
-      id: ref.id,
-      memberId: member.id,
-      memberName: member.name,
-      date: todayIso(),
-      timestamp: new Date().toISOString(),
-      method,
-      recordedByUid,
-    } satisfies AttendanceRecord);
+    const attendanceRef = doc(this.gymCol(gymId, 'attendance'));
+    // Deterministic daily marker: its existence inside the transaction proves
+    // the member's first entry of the day was already processed, so a sessions
+    // pack can never be charged twice in one day — even from two devices.
+    const markerRef = this.gymDoc(gymId, 'attendanceDaily', `${member.id}_${today}`);
+    const memberRef = this.gymDoc(gymId, 'members', member.id);
+    const statsRef = this.gymDoc(gymId, 'monthlyStats', monthKey);
 
-    if (member.planType === 'sessions' && (member.remainingSessions ?? 0) > 0) {
-      batch.update(this.gymDoc(gymId, 'members', member.id), {
-        remainingSessions: increment(-1),
-      });
-    }
+    await runTransaction(this.db, async (tx) => {
+      const markerSnap = await tx.get(markerRef);
+      const firstEntryOfDay = !markerSnap.exists();
+      const sessionDeducted =
+        firstEntryOfDay && member.planType === 'sessions' && (member.remainingSessions ?? 0) > 0;
 
-    batch.set(
-      this.gymDoc(gymId, 'monthlyStats', monthKey),
-      {
-        monthKey,
-        totalRevenue: increment(0),
-        totalExpenses: increment(0),
-        paymentsCount: increment(0),
-        newMembersCount: increment(0),
-        attendanceCount: increment(1),
-      },
-      { merge: true },
-    );
-    await batch.commit();
+      if (firstEntryOfDay) {
+        tx.set(markerRef, {
+          memberId: member.id,
+          date: today,
+          sessionDeducted,
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      tx.set(attendanceRef, {
+        id: attendanceRef.id,
+        memberId: member.id,
+        memberName: member.name,
+        date: today,
+        timestamp: new Date().toISOString(),
+        method,
+        recordedByUid,
+        sessionDeducted,
+      } satisfies AttendanceRecord);
+
+      if (sessionDeducted) {
+        tx.update(memberRef, { remainingSessions: increment(-1) });
+      }
+
+      tx.set(
+        statsRef,
+        {
+          monthKey,
+          totalRevenue: increment(0),
+          totalExpenses: increment(0),
+          paymentsCount: increment(0),
+          newMembersCount: increment(0),
+          attendanceCount: increment(1),
+        },
+        { merge: true },
+      );
+    });
   }
 
   subscribePayments(gymId: string, onData: (payments: Payment[]) => void): () => void {
@@ -351,10 +449,101 @@ export class FirestoreGymRepository implements IGymRepository {
     return onSnapshot(q, (snap) => onData(snap.docs.map((d) => d.data() as Payment)));
   }
 
-  async voidPayment(gymId: string, paymentId: string, reason: string): Promise<void> {
-    await updateDoc(this.gymDoc(gymId, 'payments', paymentId), {
-      voided: true,
-      voidReason: reason,
+  /**
+   * Voiding never edits history: in one transaction the original payment is
+   * flagged voided, an append-only reversal entry cancels it out in the
+   * ledger, the member's debt is recomputed from the ledger, the original
+   * month's stats are backed out, and an audit entry records who did it.
+   */
+  async voidPayment(
+    gymId: string,
+    paymentId: string,
+    reason: string,
+    recordedByUid: string,
+    recordedByName: string,
+  ): Promise<void> {
+    const paymentRef = this.gymDoc(gymId, 'payments', paymentId);
+    const reversalRef = doc(this.gymCol(gymId, 'payments'));
+    const auditRef = doc(this.gymCol(gymId, 'auditLog'));
+
+    await runTransaction(this.db, async (tx) => {
+      const paymentSnap = await tx.get(paymentRef);
+      if (!paymentSnap.exists()) {
+        throw new Error('الدفعة المطلوب إلغاؤها غير موجودة');
+      }
+      const original = paymentSnap.data() as Payment;
+      if (original.voided) {
+        throw new Error('هذه الدفعة ملغاة بالفعل ولا يمكن إلغاؤها مرة أخرى');
+      }
+      if (original.kind === 'reversal') {
+        throw new Error('لا يمكن إلغاء قيد عكسي؛ فهو نفسه قيد تصحيحي');
+      }
+
+      const memberRef = this.gymDoc(gymId, 'members', original.memberId);
+      // The web SDK cannot run queries inside a transaction, so the member's
+      // payments are read with a plain query here (re-executed on every
+      // transaction retry) while the payment doc itself is read — and the
+      // double-void guard enforced — transactionally above.
+      const memberPaymentsQuery = query(
+        this.gymCol(gymId, 'payments'),
+        where('memberId', '==', original.memberId),
+      );
+      const memberPaymentsSnap = await getDocs(memberPaymentsQuery);
+      const memberPayments = memberPaymentsSnap.docs.map((d) => d.data() as Payment);
+      const newDebt = computeMemberDebt(
+        memberPayments.map((p) => (p.id === paymentId ? { ...p, voided: true } : p)),
+        original.memberId,
+      );
+
+      const nowIso = new Date().toISOString();
+      const reversal: Payment = {
+        id: reversalRef.id,
+        memberId: original.memberId,
+        memberName: original.memberName,
+        planId: original.planId,
+        planName: original.planName,
+        totalAmount: -original.totalAmount,
+        paidAmount: -original.paidAmount,
+        remainingAmount: -original.remainingAmount,
+        method: original.method,
+        date: original.date,
+        shiftId: original.shiftId,
+        recordedByUid,
+        recordedByName,
+        voided: false,
+        voidReason: null,
+        kind: 'reversal',
+        reversesPaymentId: original.id,
+        createdAt: nowIso,
+      };
+
+      const monthKey = original.date.slice(0, 7);
+      const auditEntry: AuditLogEntry = {
+        id: auditRef.id,
+        actorUid: recordedByUid,
+        actorName: recordedByName,
+        action: 'payment.void',
+        entityId: original.id,
+        details: `إلغاء دفعة بمبلغ ${original.paidAmount} للعضو ${original.memberName}. السبب: ${reason}`,
+        createdAt: nowIso,
+      };
+
+      tx.update(paymentRef, { voided: true, voidReason: reason });
+      tx.set(reversalRef, reversal);
+      tx.update(memberRef, { debtAmount: newDebt });
+      tx.set(
+        this.gymDoc(gymId, 'monthlyStats', monthKey),
+        {
+          monthKey,
+          totalRevenue: increment(-original.paidAmount),
+          totalExpenses: increment(0),
+          paymentsCount: increment(-1),
+          newMembersCount: increment(0),
+          attendanceCount: increment(0),
+        },
+        { merge: true },
+      );
+      tx.set(auditRef, auditEntry);
     });
   }
 
@@ -418,7 +607,22 @@ export class FirestoreGymRepository implements IGymRepository {
     actualCash: number,
     notes?: string,
   ): Promise<void> {
-    await updateDoc(this.gymDoc(gymId, 'shifts', shiftId), {
+    const auditRef = doc(this.gymCol(gymId, 'auditLog'));
+    const staffSnap = await getDoc(this.gymDoc(gymId, 'staff', closedByUid));
+    const actorName = staffSnap.exists() ? (staffSnap.data() as StaffMember).name : closedByUid;
+
+    const auditEntry: AuditLogEntry = {
+      id: auditRef.id,
+      actorUid: closedByUid,
+      actorName,
+      action: 'shift.close',
+      entityId: shiftId,
+      details: `تقفيل وردية: المتوقع في الدرج ${expectedCash} والفعلي ${actualCash}`,
+      createdAt: new Date().toISOString(),
+    };
+
+    const batch = writeBatch(this.db);
+    batch.update(this.gymDoc(gymId, 'shifts', shiftId), {
       status: 'closed',
       closedAt: new Date().toISOString(),
       closedByUid,
@@ -426,6 +630,8 @@ export class FirestoreGymRepository implements IGymRepository {
       actualCash,
       notes: notes ?? '',
     });
+    batch.set(auditRef, auditEntry);
+    await batch.commit();
   }
 
   subscribeMonthlyStats(gymId: string, onData: (stats: MonthlyStats[]) => void): () => void {

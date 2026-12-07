@@ -15,7 +15,11 @@ export function calculateShiftSummary(
   payments: Payment[],
   expenses: Expense[],
 ): ShiftFinancialSummary {
-  const shiftPayments = payments.filter((p) => p.shiftId === shift.id && !p.voided);
+  // Reversal entries are excluded too: voiding the original already removed its
+  // money, so counting the (negative) reversal would subtract it a second time.
+  const shiftPayments = payments.filter(
+    (p) => p.shiftId === shift.id && !p.voided && p.kind !== 'reversal',
+  );
   const shiftExpenses = expenses.filter((e) => e.shiftId === shift.id);
 
   let cashIn = 0;

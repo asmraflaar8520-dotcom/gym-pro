@@ -1,5 +1,6 @@
 import type {
   AttendanceRecord,
+  AuditLogEntry,
   Booking,
   ClassSession,
   Expense,
@@ -13,7 +14,9 @@ import type {
   Shift,
   StaffMember,
 } from '@/domain/models/types';
+import { decideSessionDeduction } from '@/domain/services/checkinService';
 import { addDaysIso, currentMonthKey, todayIso } from '@/domain/services/dateUtils';
+import { computeMemberDebt } from '@/domain/services/ledgerService';
 import { calculateRenewal } from '@/domain/services/subscriptionService';
 import type { CreateMemberPayload, IGymRepository, RenewMemberPayload } from '../gymRepository';
 
@@ -31,6 +34,7 @@ interface DemoStore {
   shifts: Shift[];
   monthlyStats: MonthlyStats[];
   staff: StaffMember[];
+  auditLog: AuditLogEntry[];
 }
 
 const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
@@ -133,6 +137,8 @@ function createSeedStore(): DemoStore {
       recordedByUid: 'demo-owner',
       recordedByName: 'إدارة الجيم',
       voided: false,
+      kind: 'subscription',
+      reversesPaymentId: null,
       createdAt: nowIso,
     });
   });
@@ -236,6 +242,7 @@ function createSeedStore(): DemoStore {
         createdAt: nowIso,
       },
     ],
+    auditLog: [],
   };
 }
 
@@ -249,6 +256,10 @@ export class LocalDemoRepository implements IGymRepository {
       this.store = raw ? (JSON.parse(raw) as DemoStore) : createSeedStore();
     } catch {
       this.store = createSeedStore();
+    }
+    // Stores persisted by older versions predate the audit log.
+    if (!Array.isArray(this.store.auditLog)) {
+      this.store.auditLog = [];
     }
     this.persist();
   }
@@ -265,11 +276,14 @@ export class LocalDemoRepository implements IGymRepository {
   }
 
   private bumpMonthlyStat(patch: Partial<MonthlyStats>) {
-    const mk = currentMonthKey();
-    let row = this.store.monthlyStats.find((s) => s.monthKey === mk);
+    this.bumpMonthlyStatFor(currentMonthKey(), patch);
+  }
+
+  private bumpMonthlyStatFor(monthKey: string, patch: Partial<MonthlyStats>) {
+    let row = this.store.monthlyStats.find((s) => s.monthKey === monthKey);
     if (!row) {
       row = {
-        monthKey: mk,
+        monthKey,
         totalRevenue: 0,
         totalExpenses: 0,
         paymentsCount: 0,
@@ -336,6 +350,8 @@ export class LocalDemoRepository implements IGymRepository {
       recordedByUid: payload.recordedByUid,
       recordedByName: payload.recordedByName,
       voided: false,
+      kind: 'subscription',
+      reversesPaymentId: null,
       createdAt: nowIso,
     });
     this.bumpMonthlyStat({
@@ -371,6 +387,8 @@ export class LocalDemoRepository implements IGymRepository {
       recordedByUid: payload.recordedByUid,
       recordedByName: payload.recordedByName,
       voided: false,
+      kind: 'subscription',
+      reversesPaymentId: null,
       createdAt: nowIso,
     });
     this.bumpMonthlyStat({ totalRevenue: payload.paidAmount, paymentsCount: 1 });
@@ -413,6 +431,8 @@ export class LocalDemoRepository implements IGymRepository {
       recordedByUid,
       recordedByName,
       voided: false,
+      kind: 'debt_settlement',
+      reversesPaymentId: null,
       createdAt: nowIso,
     });
     this.bumpMonthlyStat({ totalRevenue: amount, paymentsCount: 1 });
@@ -460,8 +480,23 @@ export class LocalDemoRepository implements IGymRepository {
   }
 
   async createBooking(_gymId: string, booking: Omit<Booking, 'id' | 'createdAt'>): Promise<void> {
+    // Same capacity backstop as the Firestore transaction: a 'booked' request
+    // that arrives after the class filled up is written as 'waitlist'.
+    let status = booking.status;
+    if (status === 'booked') {
+      const cls = this.store.classes.find((c) => c.id === booking.classId);
+      if (cls) {
+        const bookedCount = this.store.bookings.filter(
+          (b) => b.classId === booking.classId && b.date === booking.date && b.status === 'booked',
+        ).length;
+        if (bookedCount >= cls.capacity) {
+          status = 'waitlist';
+        }
+      }
+    }
     this.store.bookings.unshift({
       ...booking,
+      status,
       id: newId('b'),
       createdAt: new Date().toISOString(),
     });
@@ -494,6 +529,8 @@ export class LocalDemoRepository implements IGymRepository {
     recordedByUid: string,
   ): Promise<void> {
     const date = todayIso();
+    const todayRecords = this.store.attendance.filter((a) => a.date === date);
+    const sessionDeducted = decideSessionDeduction(todayRecords, member);
     this.store.attendance.unshift({
       id: newId('att'),
       memberId: member.id,
@@ -502,8 +539,9 @@ export class LocalDemoRepository implements IGymRepository {
       timestamp: new Date().toISOString(),
       method,
       recordedByUid,
+      sessionDeducted,
     });
-    if (member.planType === 'sessions' && (member.remainingSessions ?? 0) > 0) {
+    if (sessionDeducted) {
       this.store.members = this.store.members.map((m) =>
         m.id === member.id ? { ...m, remainingSessions: (m.remainingSessions ?? 1) - 1 } : m,
       );
@@ -516,10 +554,75 @@ export class LocalDemoRepository implements IGymRepository {
     return this.subscribe(() => onData([...this.store.payments]));
   }
 
-  async voidPayment(_gymId: string, paymentId: string, reason: string): Promise<void> {
+  /**
+   * Same contract as the Firestore transaction, applied as one in-memory
+   * mutation: flag the original voided, append a reversal entry, recompute
+   * the member's debt from the ledger, back the original month's stats out,
+   * and record an audit entry — then persist once.
+   */
+  async voidPayment(
+    _gymId: string,
+    paymentId: string,
+    reason: string,
+    recordedByUid: string,
+    recordedByName: string,
+  ): Promise<void> {
+    const original = this.store.payments.find((p) => p.id === paymentId);
+    if (!original) {
+      throw new Error('الدفعة المطلوب إلغاؤها غير موجودة');
+    }
+    if (original.voided) {
+      throw new Error('هذه الدفعة ملغاة بالفعل ولا يمكن إلغاؤها مرة أخرى');
+    }
+    if (original.kind === 'reversal') {
+      throw new Error('لا يمكن إلغاء قيد عكسي؛ فهو نفسه قيد تصحيحي');
+    }
+
+    const nowIso = new Date().toISOString();
     this.store.payments = this.store.payments.map((p) =>
       p.id === paymentId ? { ...p, voided: true, voidReason: reason } : p,
     );
+    this.store.payments.unshift({
+      id: newId('pay'),
+      memberId: original.memberId,
+      memberName: original.memberName,
+      planId: original.planId,
+      planName: original.planName,
+      totalAmount: -original.totalAmount,
+      paidAmount: -original.paidAmount,
+      remainingAmount: -original.remainingAmount,
+      method: original.method,
+      date: original.date,
+      shiftId: original.shiftId,
+      recordedByUid,
+      recordedByName,
+      voided: false,
+      voidReason: null,
+      kind: 'reversal',
+      reversesPaymentId: original.id,
+      createdAt: nowIso,
+    });
+
+    const newDebt = computeMemberDebt(this.store.payments, original.memberId);
+    this.store.members = this.store.members.map((m) =>
+      m.id === original.memberId ? { ...m, debtAmount: newDebt } : m,
+    );
+
+    this.bumpMonthlyStatFor(original.date.slice(0, 7), {
+      totalRevenue: -original.paidAmount,
+      paymentsCount: -1,
+    });
+
+    this.store.auditLog.unshift({
+      id: newId('audit'),
+      actorUid: recordedByUid,
+      actorName: recordedByName,
+      action: 'payment.void',
+      entityId: original.id,
+      details: `إلغاء دفعة بمبلغ ${original.paidAmount} للعضو ${original.memberName}. السبب: ${reason}`,
+      createdAt: nowIso,
+    });
+
     this.persist();
   }
 
@@ -580,6 +683,16 @@ export class LocalDemoRepository implements IGymRepository {
           }
         : s,
     );
+    const actorName = this.store.staff.find((s) => s.uid === closedByUid)?.name ?? closedByUid;
+    this.store.auditLog.unshift({
+      id: newId('audit'),
+      actorUid: closedByUid,
+      actorName,
+      action: 'shift.close',
+      entityId: shiftId,
+      details: `تقفيل وردية: المتوقع في الدرج ${expectedCash} والفعلي ${actualCash}`,
+      createdAt: new Date().toISOString(),
+    });
     this.persist();
   }
 

@@ -39,12 +39,20 @@ rules_version = '2';
 //     status ('booked' | 'waitlist' | 'attended' | 'noshow' | 'cancelled'), createdAt
 //
 // Subcollection: gyms/{gymId}/attendance/{attendanceId}
-//   - id, memberId, memberName, date, timestamp, method ('qr' | 'manual'), recordedByUid
+//   - id, memberId, memberName, date, timestamp, method ('qr' | 'manual'), recordedByUid,
+//     sessionDeducted (bool; true only on the one daily record that consumed a session)
+//
+// Subcollection: gyms/{gymId}/attendanceDaily/{memberId}_{date}
+//   - memberId, date, sessionDeducted, createdAt (first-entry-of-day marker; write-once)
 //
 // Subcollection: gyms/{gymId}/payments/{paymentId} (Immutable financial ledger; void-only)
 //   - id, memberId, memberName, planId, planName, totalAmount, paidAmount, remainingAmount,
 //     method ('cash' | 'vodafone_cash' | 'instapay' | 'card'), date, shiftId,
-//     recordedByUid, recordedByName, voided, voidReason, createdAt
+//     recordedByUid, recordedByName, voided, voidReason,
+//     kind ('subscription' | 'debt_settlement' | 'reversal'), reversesPaymentId, createdAt
+//
+// Subcollection: gyms/{gymId}/auditLog/{entryId} (Append-only)
+//   - id, actorUid, actorName, action ('payment.void' | 'shift.close'), entityId, details, createdAt
 //
 // Subcollection: gyms/{gymId}/expenses/{expenseId}
 //   - id, title, category, amount, date, shiftId, recordedByUid, recordedByName, createdAt
@@ -95,6 +103,16 @@ service cloud.firestore {
 
     function isNonNegNumber(val) {
       return (val is int || val is float) && val >= 0 && val <= 10000000;
+    }
+
+    // Ledger amounts may be negative: reversal entries carry negated amounts.
+    function isSignedAmount(val) {
+      return (val is int || val is float) && val >= -10000000 && val <= 10000000;
+    }
+
+    // The memberId linked to the signed-in user's profile (member accounts only).
+    function authMemberId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId;
     }
 
     function isPosNumber(val) {
@@ -204,9 +222,10 @@ service cloud.firestore {
     }
 
     function isValidAttendance(data) {
-      return hasOnlyAllowedFields(['id', 'memberId', 'memberName', 'date', 'timestamp', 'method', 'recordedByUid']) &&
-        hasRequiredFields(['id', 'memberId', 'memberName', 'date', 'timestamp', 'method', 'recordedByUid']) &&
+      return hasOnlyAllowedFields(['id', 'memberId', 'memberName', 'date', 'timestamp', 'method', 'recordedByUid', 'sessionDeducted']) &&
+        hasRequiredFields(['id', 'memberId', 'memberName', 'date', 'timestamp', 'method', 'recordedByUid', 'sessionDeducted']) &&
         data.method in ['qr', 'manual'] &&
+        data.sessionDeducted is bool &&
         data.recordedByUid == request.auth.uid;
     }
 
@@ -214,18 +233,31 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
           'id', 'memberId', 'memberName', 'planId', 'planName',
           'totalAmount', 'paidAmount', 'remainingAmount', 'method',
-          'date', 'shiftId', 'recordedByUid', 'recordedByName', 'voided', 'voidReason', 'createdAt'
+          'date', 'shiftId', 'recordedByUid', 'recordedByName', 'voided', 'voidReason',
+          'kind', 'reversesPaymentId', 'createdAt'
         ]) &&
         hasRequiredFields([
           'id', 'memberId', 'memberName', 'planId', 'planName',
           'totalAmount', 'paidAmount', 'remainingAmount', 'method',
-          'date', 'recordedByUid', 'recordedByName', 'voided', 'createdAt'
+          'date', 'recordedByUid', 'recordedByName', 'voided', 'kind', 'createdAt'
         ]) &&
-        isNonNegNumber(data.totalAmount) &&
-        isNonNegNumber(data.paidAmount) &&
-        isNonNegNumber(data.remainingAmount) &&
+        isSignedAmount(data.totalAmount) &&
+        isSignedAmount(data.paidAmount) &&
+        isSignedAmount(data.remainingAmount) &&
         data.method in ['cash', 'vodafone_cash', 'instapay', 'card'] &&
+        data.kind in ['subscription', 'debt_settlement', 'reversal'] &&
         data.voided is bool;
+    }
+
+    function isValidAuditLog(data) {
+      return hasOnlyAllowedFields(['id', 'actorUid', 'actorName', 'action', 'entityId', 'details', 'createdAt']) &&
+        hasRequiredFields(['id', 'actorUid', 'actorName', 'action', 'entityId', 'details', 'createdAt']) &&
+        validStr(data.actorUid, 1, 128) &&
+        validStr(data.actorName, 1, 120) &&
+        data.action in ['payment.void', 'shift.close'] &&
+        validStr(data.entityId, 1, 128) &&
+        validStr(data.details, 1, 500) &&
+        validStr(data.createdAt, 10, 40);
     }
 
     function isValidExpense(data) {
@@ -313,11 +345,23 @@ service cloud.firestore {
 
       match /bookings/{bookingId} {
         allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
-        allow create: if (isGymStaff(gymId) || isGymMemberUser(gymId)) &&
-          isValidBooking(request.resource.data);
-        allow update: if (isGymStaff(gymId) || isGymMemberUser(gymId)) &&
-          isValidBooking(request.resource.data) &&
-          areImmutableFieldsUnchanged(['id', 'memberId', 'classId', 'date', 'createdAt']);
+        // Staff may create bookings for anyone; a member user only for themselves.
+        allow create: if (isGymStaff(gymId) && isValidBooking(request.resource.data)) ||
+          (isGymMemberUser(gymId) &&
+            isValidBooking(request.resource.data) &&
+            request.resource.data.memberId == authMemberId());
+        // Staff may update any booking; a member user may only cancel their own
+        // booking (status -> 'cancelled', every other field untouched).
+        allow update: if (isGymStaff(gymId) &&
+            isValidBooking(request.resource.data) &&
+            areImmutableFieldsUnchanged(['id', 'memberId', 'classId', 'date', 'createdAt'])) ||
+          (isGymMemberUser(gymId) &&
+            isValidBooking(request.resource.data) &&
+            resource.data.memberId == authMemberId() &&
+            request.resource.data.status == 'cancelled' &&
+            areImmutableFieldsUnchanged([
+              'id', 'memberId', 'memberName', 'classId', 'className', 'date', 'time', 'createdAt'
+            ]));
       }
 
       match /attendance/{attendanceId} {
@@ -338,7 +382,8 @@ service cloud.firestore {
           isValidPayment(request.resource.data) &&
           areImmutableFieldsUnchanged([
             'id', 'memberId', 'planId', 'totalAmount', 'paidAmount',
-            'remainingAmount', 'method', 'date', 'shiftId', 'recordedByUid', 'createdAt'
+            'remainingAmount', 'method', 'date', 'shiftId', 'recordedByUid',
+            'kind', 'reversesPaymentId', 'createdAt'
           ]);
         allow delete: if false;
       }
@@ -358,6 +403,37 @@ service cloud.firestore {
         allow update: if isGymStaff(gymId) &&
           isValidShift(request.resource.data) &&
           areImmutableFieldsUnchanged(['id', 'openedByUid', 'openedAt', 'openingCash']);
+      }
+
+      // Per-session seat counters maintained transactionally by booking writes.
+      match /sessionCounters/{counterId} {
+        allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
+        allow create, update: if (isGymStaff(gymId) || isGymMemberUser(gymId)) &&
+          hasOnlyAllowedFields(['classId', 'date', 'bookedCount']) &&
+          hasRequiredFields(['classId', 'date', 'bookedCount']) &&
+          isNonNegNumber(request.resource.data.bookedCount);
+        allow delete: if false;
+      }
+
+      // Daily first-entry markers: written once by the attendance transaction
+      // so a sessions pack is charged at most once per member per day.
+      match /attendanceDaily/{markerId} {
+        allow read: if isGymStaff(gymId);
+        allow create: if isGymStaff(gymId) &&
+          hasOnlyAllowedFields(['memberId', 'date', 'sessionDeducted', 'createdAt']) &&
+          hasRequiredFields(['memberId', 'date', 'sessionDeducted', 'createdAt']) &&
+          request.resource.data.sessionDeducted is bool;
+        allow update, delete: if false;
+      }
+
+      // Append-only audit trail: staff append entries about their own actions,
+      // only the owner may read it, and nobody can rewrite or erase history.
+      match /auditLog/{entryId} {
+        allow read: if isGymOwner(gymId);
+        allow create: if isGymStaff(gymId) &&
+          isValidAuditLog(request.resource.data) &&
+          request.resource.data.actorUid == request.auth.uid;
+        allow update, delete: if false;
       }
 
       match /monthlyStats/{monthKey} {
