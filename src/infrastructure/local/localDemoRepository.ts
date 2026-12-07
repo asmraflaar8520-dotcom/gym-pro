@@ -20,7 +20,7 @@ import { addDaysIso, currentMonthKey, todayIso } from '@/domain/services/dateUti
 import { computeMemberDebt } from '@/domain/services/ledgerService';
 import { calculateRenewal } from '@/domain/services/subscriptionService';
 import type { CreateMemberPayload, IGymRepository, RenewMemberPayload } from '../gymRepository';
-import { readPlatformGymOverlay } from './localDemoPlatformRepository';
+import { persistPlatformGymFeatures, readPlatformGymOverlay } from './localDemoPlatformRepository';
 
 const STORAGE_KEY = 'gympro.v2.demo';
 
@@ -323,9 +323,13 @@ export class LocalDemoRepository implements IGymRepository {
     this.persist();
   }
 
-  async updateGymFeatures(_gymId: string, features: GymFeatures): Promise<void> {
+  async updateGymFeatures(gymId: string, features: GymFeatures): Promise<void> {
     this.store.gym.features = features;
     this.persist();
+    // The platform registry owns the platform fields in demo mode and
+    // getGym overlays them onto this store, so the toggle must be written
+    // there too — otherwise the next read restores the old values.
+    persistPlatformGymFeatures(gymId, features);
   }
 
   subscribeMembers(_gymId: string, onData: (members: Member[]) => void): () => void {
