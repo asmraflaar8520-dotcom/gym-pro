@@ -85,10 +85,12 @@ describe('computeMemberDebt', () => {
     expect(computeMemberDebt(payments, 'm1')).toBe(50);
   });
 
-  it('ignores voided payments entirely', () => {
+  it('a voided subscription still charges, but its receipt no longer counts', () => {
+    // Charges: a (450) + v (500, voided — the charge stands). Receipts: only
+    // a's 300; v's voided receipt and the voided settlement count for nothing.
     const payments = [
       makePayment({ id: 'a', paidAmount: 300, remainingAmount: 150 }),
-      makePayment({ id: 'v', paidAmount: 0, remainingAmount: 500, voided: true }),
+      makePayment({ id: 'v', totalAmount: 500, paidAmount: 0, remainingAmount: 500, voided: true }),
       makePayment({
         id: 'vs',
         kind: 'debt_settlement',
@@ -98,13 +100,29 @@ describe('computeMemberDebt', () => {
         voided: true,
       }),
     ];
-    expect(computeMemberDebt(payments, 'm1')).toBe(150);
+    expect(computeMemberDebt(payments, 'm1')).toBe(650);
+  });
+
+  it('voiding the only payment of a partially-paid plan restores the full plan price as debt', () => {
+    // The live-demo case: plan 450, paid 300, 150 owed. Voiding the receipt
+    // annuls the 300 received — the member now owes the whole 450, not 0.
+    const payments = [
+      makePayment({ id: 'b', paidAmount: 300, remainingAmount: 150, voided: true }),
+      makePayment({
+        id: 'b-rev',
+        kind: 'reversal',
+        reversesPaymentId: 'b',
+        totalAmount: -450,
+        paidAmount: -300,
+        remainingAmount: -150,
+      }),
+    ];
+    expect(computeMemberDebt(payments, 'm1')).toBe(450);
   });
 
   it('does not let a reversal entry subtract (or restore) debt a second time', () => {
-    // Subscription of 450 paid 300 (150 still owed), then voided: its reversal
-    // carries remainingAmount -150. Debt must fall back to what the remaining
-    // active subscription says — the reversal must not push it below that.
+    // Two charges of 450; b's 300 receipt is voided away, a's 250 survives.
+    // Debt = 900 − 250 = 650; the reversal entry itself must not move it.
     const payments = [
       makePayment({ id: 'a', paidAmount: 250, remainingAmount: 200 }),
       makePayment({ id: 'b', paidAmount: 300, remainingAmount: 150, voided: true }),
@@ -117,7 +135,7 @@ describe('computeMemberDebt', () => {
         remainingAmount: -150,
       }),
     ];
-    expect(computeMemberDebt(payments, 'm1')).toBe(200);
+    expect(computeMemberDebt(payments, 'm1')).toBe(650);
   });
 
   it('restores debt when a settlement is voided, without the reversal double-counting', () => {
