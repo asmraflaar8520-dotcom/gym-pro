@@ -59,3 +59,32 @@ describe('firestore.rules — strict ledger invariants', () => {
     expect(rules).toContain('data.sessionDeducted is bool');
   });
 });
+
+describe('firestore.rules — platform layer invariants (Phase 2A)', () => {
+  it('keeps the platformAdmins registry write-locked', () => {
+    const admins = section('match /platformAdmins/{uid}');
+    expect(admins).toContain('allow get: if isOwner(uid)');
+    expect(admins).toContain('allow list, write: if false');
+  });
+
+  it('defines the platform admin helper from the registry collection', () => {
+    expect(rules).toContain('function isPlatformAdmin()');
+    expect(rules).toContain('documents/platformAdmins/$(request.auth.uid)');
+  });
+
+  it('forces self-registered gyms to start pending', () => {
+    const gyms = section('match /gyms/{gymId}');
+    expect(gyms).toContain("request.resource.data.status == 'pending'");
+  });
+
+  it('lets platform admins read gyms and manage their lifecycle fields', () => {
+    const gyms = section('match /gyms/{gymId}');
+    expect(gyms).toContain('isPlatformAdmin()');
+    expect(gyms).toContain('allow update: if isPlatformAdmin()');
+  });
+
+  it('restricts owner gym updates to profile fields (no lifecycle self-service)', () => {
+    const gyms = section('match /gyms/{gymId}');
+    expect(gyms).toContain("'status', 'tier', 'trialEndsAt', 'subscriptionEndsAt'");
+  });
+});
