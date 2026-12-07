@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Building2, Crown, Dumbbell, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import {
+  Building2,
+  ChevronDown,
+  Crown,
+  Dumbbell,
+  ShieldCheck,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import type { Member } from '@/domain/models/types';
 import { useToast } from '@/shared/components/Toast';
@@ -22,6 +30,9 @@ export function AuthScreen() {
   const [regGymName, setRegGymName] = useState('');
   const [regOwnerName, setRegOwnerName] = useState('');
   const [regBusy, setRegBusy] = useState(false);
+
+  const [showMoreDemo, setShowMoreDemo] = useState(false);
+  const [showDemoRegister, setShowDemoRegister] = useState(false);
 
   useEffect(() => {
     if (!isDemoMode) return;
@@ -86,10 +97,10 @@ export function AuthScreen() {
 
         {isDemoMode ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200">
-              وضع العرض التجريبي المحلي — يمكنك تجربة كل الصلاحيات فوراً أو إضافة مفاتيح Firebase في{' '}
-              <code className="rounded bg-slate-950 px-1 py-0.5">.env</code> للتشغيل السحابي.
-            </div>
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              وضع التجربة المحلي
+            </p>
 
             <button
               type="button"
@@ -102,76 +113,102 @@ export function AuthScreen() {
 
             <button
               type="button"
-              onClick={() => loginDemoAs('receptionist')}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+              onClick={() => setShowMoreDemo((v) => !v)}
+              aria-expanded={showMoreDemo}
+              className="flex w-full items-center justify-center gap-1.5 py-1 text-xs font-bold text-slate-400 transition hover:text-slate-200"
             >
-              <UserCheck className="h-5 w-5 text-emerald-400" />
-              <span>دخول كموظف استقبال (Receptionist)</span>
+              <span>خيارات تجربة أخرى</span>
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${showMoreDemo ? 'rotate-180' : ''}`}
+              />
             </button>
 
-            <button
-              type="button"
-              onClick={() => loginDemoAs('super_admin')}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-100 transition hover:bg-slate-700"
-            >
-              <Crown className="h-5 w-5 text-sky-400" />
-              <span>دخول كمشرف المنصة (Super Admin)</span>
-            </button>
+            {showMoreDemo && (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={() => loginDemoAs('receptionist')}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+                >
+                  <UserCheck className="h-5 w-5 text-emerald-400" />
+                  <span>دخول كموظف استقبال (Receptionist)</span>
+                </button>
 
-            <div className="border-t border-slate-800 pt-4">
-              <label className="mb-1.5 block text-xs font-semibold text-slate-400">
-                أو ادخل كمتدرب (Member Portal)
-              </label>
-              <select
-                value={selectedMemberId}
-                onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="mb-2.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
-              >
-                {demoMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.planName})
-                  </option>
-                ))}
-              </select>
+                <button
+                  type="button"
+                  onClick={() => loginDemoAs('super_admin')}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+                >
+                  <Crown className="h-5 w-5 text-sky-400" />
+                  <span>دخول كمشرف المنصة (Super Admin)</span>
+                </button>
+
+                <div className="border-t border-slate-800 pt-4">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-400">
+                    أو ادخل كمتدرب (Member Portal)
+                  </label>
+                  <select
+                    value={selectedMemberId}
+                    onChange={(e) => setSelectedMemberId(e.target.value)}
+                    className="mb-2.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+                  >
+                    {demoMembers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.planName})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!selectedMemberId}
+                    onClick={() => loginDemoAs('member', selectedMemberId)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <Users className="h-4 w-4 text-amber-400" />
+                    <span>دخول بوابة المتدرب</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-slate-800 pt-3">
               <button
                 type="button"
-                disabled={!selectedMemberId}
-                onClick={() => loginDemoAs('member', selectedMemberId)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+                onClick={() => setShowDemoRegister((v) => !v)}
+                aria-expanded={showDemoRegister}
+                className="flex w-full items-center justify-center gap-1.5 py-1 text-xs font-bold text-slate-400 transition hover:text-slate-200"
               >
-                <Users className="h-4 w-4 text-amber-400" />
-                <span>دخول بوابة المتدرب</span>
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleRegisterDemoGym}
-              className="space-y-2.5 border-t border-slate-800 pt-4"
-            >
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
                 <Building2 className="h-4 w-4 text-amber-400" />
                 <span>تسجيل جيم جديد على المنصة (تجريبي)</span>
-              </label>
-              <input
-                value={regGymName}
-                onChange={(e) => setRegGymName(e.target.value)}
-                placeholder="اسم الجيم"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
-              />
-              <input
-                value={regOwnerName}
-                onChange={(e) => setRegOwnerName(e.target.value)}
-                placeholder="اسم صاحب الجيم"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
-              />
-              <button
-                type="submit"
-                disabled={regBusy}
-                className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
-              >
-                {regBusy ? 'جاري الإرسال...' : 'إرسال طلب التسجيل'}
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${showDemoRegister ? 'rotate-180' : ''}`}
+                />
               </button>
-            </form>
+
+              {showDemoRegister && (
+                <form onSubmit={handleRegisterDemoGym} className="space-y-2.5 pt-3">
+                  <input
+                    value={regGymName}
+                    onChange={(e) => setRegGymName(e.target.value)}
+                    placeholder="اسم الجيم"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+                  />
+                  <input
+                    value={regOwnerName}
+                    onChange={(e) => setRegOwnerName(e.target.value)}
+                    placeholder="اسم صاحب الجيم"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={regBusy}
+                    className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
+                  >
+                    {regBusy ? 'جاري الإرسال...' : 'إرسال طلب التسجيل'}
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
         ) : (
           <form onSubmit={handleFirebaseSubmit} className="space-y-3.5">
