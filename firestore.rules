@@ -135,6 +135,14 @@ service cloud.firestore {
         get(/databases/$(database)/documents/gyms/$(gymId)).data.ownerUid == request.auth.uid;
     }
 
+    // Same ownership check against the post-commit state (getAfter). Exists
+    // for the registration batch, which creates the gym and its first staff
+    // doc in a single commit: pre-batch reads cannot see the gym yet.
+    function isGymOwnerAfter(gymId) {
+      return isAuthenticated() &&
+        getAfter(/databases/$(database)/documents/gyms/$(gymId)).data.ownerUid == request.auth.uid;
+    }
+
     function isGymStaff(gymId) {
       return isGymOwner(gymId) || (
         isAuthenticated() &&
@@ -356,7 +364,11 @@ service cloud.firestore {
 
       match /staff/{staffUid} {
         allow read: if isGymOwner(gymId) || isOwner(staffUid);
-        allow create, update: if isGymOwner(gymId) &&
+        allow create: if (isGymOwner(gymId) || isGymOwnerAfter(gymId)) &&
+          hasOnlyAllowedFields(['uid', 'email', 'name', 'role', 'active', 'createdAt']) &&
+          request.resource.data.role in ['owner', 'receptionist', 'coach'] &&
+          request.resource.data.active is bool;
+        allow update: if isGymOwner(gymId) &&
           hasOnlyAllowedFields(['uid', 'email', 'name', 'role', 'active', 'createdAt']) &&
           request.resource.data.role in ['owner', 'receptionist', 'coach'] &&
           request.resource.data.active is bool;

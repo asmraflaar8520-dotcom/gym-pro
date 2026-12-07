@@ -88,3 +88,24 @@ describe('firestore.rules — platform layer invariants (Phase 2A)', () => {
     expect(gyms).toContain("'status', 'tier', 'trialEndsAt', 'subscriptionEndsAt'");
   });
 });
+
+describe('firestore.rules — registration batch (gym + first staff doc in one commit)', () => {
+  it('defines the post-commit ownership helper with getAfter on the gyms path', () => {
+    expect(rules).toContain('function isGymOwnerAfter(gymId)');
+    expect(rules).toContain(
+      'getAfter(/databases/$(database)/documents/gyms/$(gymId)).data.ownerUid == request.auth.uid',
+    );
+  });
+
+  it('lets staff creation use the post-commit owner check (registration batch)', () => {
+    const staff = section('match /staff/{staffUid}');
+    expect(staff).toContain('allow create: if (isGymOwner(gymId) || isGymOwnerAfter(gymId)) &&');
+  });
+
+  it('keeps staff updates on the pre-commit owner check only', () => {
+    const staff = section('match /staff/{staffUid}');
+    expect(staff).toContain('allow update: if isGymOwner(gymId) &&');
+    const updateRule = staff.slice(staff.indexOf('allow update:'), staff.indexOf('allow delete:'));
+    expect(updateRule).not.toContain('isGymOwnerAfter');
+  });
+});
