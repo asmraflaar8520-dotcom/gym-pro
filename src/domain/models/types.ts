@@ -1,4 +1,13 @@
-export type UserRole = 'owner' | 'receptionist' | 'coach' | 'member';
+export type UserRole = 'owner' | 'receptionist' | 'coach' | 'member' | 'super_admin';
+
+export type GymStatus = 'pending' | 'trial' | 'active' | 'suspended';
+
+export type GymTier = 'basic' | 'advanced';
+
+export interface GymFeatures {
+  coach: boolean;
+  branches: boolean;
+}
 
 export type PlanType = 'duration' | 'sessions';
 
@@ -21,6 +30,14 @@ export interface Gym {
   inviteCode: string;
   settings: GymSettings;
   createdAt: string;
+  // Platform (SaaS) lifecycle fields — optional so gym documents written
+  // before the platform layer existed keep loading; see platformService
+  // for the legacy defaults (status 'active', tier 'advanced').
+  status?: GymStatus;
+  tier?: GymTier;
+  features?: GymFeatures;
+  trialEndsAt?: string | null;
+  subscriptionEndsAt?: string | null;
 }
 
 export interface UserProfile {

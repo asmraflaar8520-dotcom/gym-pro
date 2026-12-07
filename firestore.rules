@@ -13,6 +13,10 @@ rules_version = '2';
 //   - memberId: string | null (optional)
 //   - createdAt: string (immutable)
 //
+// Collection: platformAdmins/{uid}
+//   - Marker documents for platform operators (super admins). Provisioned
+//     manually (console/CLI) only — clients can never write here.
+//
 // Collection: gyms/{gymId}
 //   - id: string (immutable)
 //   - name: string (1..80)
@@ -20,6 +24,12 @@ rules_version = '2';
 //   - inviteCode: string (4..20)
 //   - settings: map { cancelHours, expiringDays, countryCode, currency, defaultMaxFreezeDays }
 //   - createdAt: string (immutable)
+//   - status (optional): 'pending' | 'trial' | 'active' | 'suspended' — platform lifecycle,
+//     managed by platform admins only; absent on legacy gyms (treated as 'active')
+//   - tier (optional): 'basic' | 'advanced' (absent = 'advanced')
+//   - features (optional): map { coach: bool, branches: bool } — owner toggles under the tier ceiling
+//   - trialEndsAt (optional): ISO string | null
+//   - subscriptionEndsAt (optional): ISO string | null
 //
 // Subcollection: gyms/{gymId}/staff/{staffUid}
 //   - uid, email, name, role ('owner' | 'receptionist' | 'coach'), active (bool), createdAt
@@ -140,6 +150,13 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.gymId == gymId;
     }
 
+    // Platform operators (super admins) are marker documents provisioned
+    // manually outside the app; no client can create one.
+    function isPlatformAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/platformAdmins/$(request.auth.uid));
+    }
+
     // ===============================================================
     // Domain Validators (Used in BOTH create and update)
     // ===============================================================
@@ -155,11 +172,21 @@ service cloud.firestore {
     }
 
     function isValidGym(data) {
-      return hasOnlyAllowedFields(['id', 'name', 'ownerUid', 'inviteCode', 'settings', 'createdAt']) &&
+      return hasOnlyAllowedFields(['id', 'name', 'ownerUid', 'inviteCode', 'settings', 'createdAt', 'status', 'tier', 'features', 'trialEndsAt', 'subscriptionEndsAt']) &&
         hasRequiredFields(['id', 'name', 'ownerUid', 'inviteCode', 'settings', 'createdAt']) &&
         validStr(data.name, 2, 80) &&
         validStr(data.ownerUid, 1, 128) &&
         validStr(data.inviteCode, 4, 24) &&
+        // Platform lifecycle fields are optional (legacy gyms predate them)
+        // but must be well-formed when present.
+        (!('status' in data) || data.status in ['pending', 'trial', 'active', 'suspended']) &&
+        (!('tier' in data) || data.tier in ['basic', 'advanced']) &&
+        (!('features' in data) || (data.features is map &&
+          data.features.keys().hasOnly(['coach', 'branches']) &&
+          (!('coach' in data.features) || data.features.coach is bool) &&
+          (!('branches' in data.features) || data.features.branches is bool))) &&
+        (!('trialEndsAt' in data) || data.trialEndsAt == null || validStr(data.trialEndsAt, 10, 40)) &&
+        (!('subscriptionEndsAt' in data) || data.subscriptionEndsAt == null || validStr(data.subscriptionEndsAt, 10, 40)) &&
         data.settings is map &&
         data.settings.keys().hasOnly(['cancelHours', 'expiringDays', 'countryCode', 'currency', 'defaultMaxFreezeDays']) &&
         isNonNegNumber(data.settings.cancelHours) &&
@@ -299,12 +326,31 @@ service cloud.firestore {
          (request.resource.data.role == 'owner' && isGymOwner(request.resource.data.gymId)));
     }
 
+    // Platform operator registry: an admin can confirm their own marker,
+    // but nobody can list it or write to it from a client — provisioning
+    // happens manually through the Firebase console/CLI only.
+    match /platformAdmins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
     match /gyms/{gymId} {
-      allow read: if isGymStaff(gymId) || isGymMemberUser(gymId);
+      allow read: if isGymStaff(gymId) || isGymMemberUser(gymId) || isPlatformAdmin();
       allow create: if isAuthenticated() &&
         request.resource.data.ownerUid == request.auth.uid &&
-        isValidGym(request.resource.data);
+        isValidGym(request.resource.data) &&
+        // Self-registered gyms must start as 'pending' (platform activation
+        // moves them to trial); legacy creates without a status stay allowed.
+        (!('status' in request.resource.data) || request.resource.data.status == 'pending');
+      // Owner self-service: profile fields only (name, settings, feature
+      // toggles). Lifecycle fields are platform-admin territory.
       allow update: if isGymOwner(gymId) &&
+        isValidGym(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt']) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['inviteCode', 'status', 'tier', 'trialEndsAt', 'subscriptionEndsAt']);
+      // Platform admins manage the lifecycle fields (status, tier, dates).
+      allow update: if isPlatformAdmin() &&
         isValidGym(request.resource.data) &&
         areImmutableFieldsUnchanged(['id', 'ownerUid', 'createdAt']);
 

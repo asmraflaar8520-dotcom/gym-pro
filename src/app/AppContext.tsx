@@ -25,8 +25,12 @@ import type {
 } from '@/domain/models/types';
 import { todayIso } from '@/domain/services/dateUtils';
 import { FirestoreGymRepository } from '@/infrastructure/firestore/firestoreGymRepository';
+import { FirestorePlatformRepository } from '@/infrastructure/firestore/firestorePlatformRepository';
 import type { IGymRepository } from '@/infrastructure/gymRepository';
 import { LocalDemoRepository } from '@/infrastructure/local/localDemoRepository';
+import { LocalDemoPlatformRepository } from '@/infrastructure/local/localDemoPlatformRepository';
+import type { IPlatformRepository } from '@/infrastructure/platformRepository';
+import { withReadOnlyGuard } from '@/infrastructure/readOnlyGymRepository';
 
 interface AppContextValue {
   isDemoMode: boolean;
@@ -34,6 +38,13 @@ interface AppContextValue {
   user: UserProfile | null;
   gym: Gym | null;
   repo: IGymRepository;
+  platformRepo: IPlatformRepository;
+  /** Every gym on the platform — populated only for the super admin. */
+  gyms: Gym[];
+  /** When true, repo rejects every mutation (lapsed-subscription browsing). */
+  readOnly: boolean;
+  setReadOnly: (value: boolean) => void;
+  refreshGym: () => Promise<void>;
   members: Member[];
   plans: Plan[];
   classes: ClassSession[];
@@ -61,14 +72,34 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const isDemoMode = !isFirebaseConfigured;
-  const repo = useMemo<IGymRepository>(
+  const baseRepo = useMemo<IGymRepository>(
     () => (db ? new FirestoreGymRepository(db) : new LocalDemoRepository()),
+    [],
+  );
+  const platformRepo = useMemo<IPlatformRepository>(
+    () => (db ? new FirestorePlatformRepository(db) : new LocalDemoPlatformRepository()),
     [],
   );
 
   const [loadingAuth, setLoadingAuth] = useState(!isDemoMode);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [gym, setGym] = useState<Gym | null>(null);
+  const [gyms, setGyms] = useState<Gym[]>([]);
+
+  // Read-only browsing is scoped to the account that entered it, so it can
+  // never leak into another session: the flag only applies while the same
+  // uid is signed in.
+  const [readOnlySession, setReadOnlySession] = useState<{ uid: string | null; value: boolean }>({
+    uid: null,
+    value: false,
+  });
+  const readOnly = readOnlySession.uid === (user?.uid ?? null) ? readOnlySession.value : false;
+  const setReadOnly = (value: boolean) => setReadOnlySession({ uid: user?.uid ?? null, value });
+
+  const repo = useMemo<IGymRepository>(
+    () => (readOnly ? withReadOnlyGuard(baseRepo) : baseRepo),
+    [baseRepo, readOnly],
+  );
   const [members, setMembers] = useState<Member[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [classes, setClasses] = useState<ClassSession[]>([]);
@@ -105,6 +136,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLoadingAuth(false);
     });
   }, [isDemoMode]);
+
+  // The platform registry is only streamed for the super admin console.
+  useEffect(() => {
+    if (user?.role !== 'super_admin') return;
+    return platformRepo.subscribeGyms(setGyms);
+  }, [user?.role, platformRepo]);
+
+  const refreshGym = async () => {
+    if (!user?.gymId) return;
+    setGym(await baseRepo.getGym(user.gymId));
+  };
 
   useEffect(() => {
     if (!user?.gymId || !user.role) {
@@ -167,6 +209,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       name: gymName,
       ownerUid: cred.user.uid,
       inviteCode: crypto.randomUUID().slice(0, 8).toUpperCase(),
+      // Self-registered gyms wait for a platform admin to activate them;
+      // activation starts the 14-day trial on the advanced tier.
+      status: 'pending',
+      tier: 'advanced',
+      features: { coach: true, branches: true },
+      trialEndsAt: null,
+      subscriptionEndsAt: null,
       settings: {
         cancelHours: 2,
         expiringDays: 7,
@@ -204,6 +253,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginDemoAs = (role: UserRole, memberId?: string) => {
+    if (role === 'super_admin') {
+      // The platform operator is not attached to any single gym.
+      setUser({
+        uid: 'demo-super-admin',
+        email: 'super-admin@gympro.local',
+        displayName: 'مشرف المنصة',
+        gymId: null,
+        role: 'super_admin',
+        memberId: null,
+        createdAt: new Date().toISOString(),
+      });
+      return;
+    }
     setUser({
       uid: role === 'member' ? `demo-m-${memberId}` : `demo-${role}`,
       email: `${role}@gympro.local`,
@@ -222,6 +284,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     setUser(null);
     setGym(null);
+    setGyms([]);
+    setReadOnlySession({ uid: null, value: false });
   };
 
   const activeShift = useMemo(() => shifts.find((s) => s.status === 'open') ?? null, [shifts]);
@@ -239,6 +303,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         user,
         gym,
         repo,
+        platformRepo,
+        gyms,
+        readOnly,
+        setReadOnly,
+        refreshGym,
         members,
         plans,
         classes,

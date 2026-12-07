@@ -22,6 +22,7 @@ import type {
   ClassSession,
   Expense,
   Gym,
+  GymFeatures,
   GymSettings,
   Member,
   MonthlyStats,
@@ -61,6 +62,10 @@ export class FirestoreGymRepository implements IGymRepository {
 
   async updateGymSettings(gymId: string, settings: GymSettings): Promise<void> {
     await updateDoc(doc(this.db, 'gyms', gymId), { settings });
+  }
+
+  async updateGymFeatures(gymId: string, features: GymFeatures): Promise<void> {
+    await updateDoc(doc(this.db, 'gyms', gymId), { features });
   }
 
   subscribeMembers(gymId: string, onData: (members: Member[]) => void): () => void {

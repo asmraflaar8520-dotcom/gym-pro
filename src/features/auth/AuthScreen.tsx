@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Dumbbell, ShieldCheck, UserCheck, Users } from 'lucide-react';
+import { Building2, Crown, Dumbbell, ShieldCheck, UserCheck, Users } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import type { Member } from '@/domain/models/types';
 import { useToast } from '@/shared/components/Toast';
 
 export function AuthScreen() {
-  const { isDemoMode, loginFirebase, registerOwnerFirebase, loginDemoAs, repo } = useApp();
+  const { isDemoMode, loginFirebase, registerOwnerFirebase, loginDemoAs, repo, platformRepo } =
+    useApp();
   const { showToast } = useToast();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -18,6 +19,10 @@ export function AuthScreen() {
   const [demoMembers, setDemoMembers] = useState<Member[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState('');
 
+  const [regGymName, setRegGymName] = useState('');
+  const [regOwnerName, setRegOwnerName] = useState('');
+  const [regBusy, setRegBusy] = useState(false);
+
   useEffect(() => {
     if (!isDemoMode) return;
     return repo.subscribeMembers('demo-gym', (list) => {
@@ -25,6 +30,25 @@ export function AuthScreen() {
       if (list[0] && !selectedMemberId) setSelectedMemberId(list[0].id);
     });
   }, [isDemoMode, repo, selectedMemberId]);
+
+  const handleRegisterDemoGym = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!regGymName.trim() || !regOwnerName.trim()) {
+      showToast('أدخل اسم الجيم واسم المالك', 'error');
+      return;
+    }
+    setRegBusy(true);
+    try {
+      await platformRepo.registerDemoGym(regGymName.trim(), regOwnerName.trim());
+      showToast('تم استلام طلب الجيم — بانتظار تفعيل مشرف المنصة', 'success');
+      setRegGymName('');
+      setRegOwnerName('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تسجيل الجيم', 'error');
+    } finally {
+      setRegBusy(false);
+    }
+  };
 
   const handleFirebaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +109,15 @@ export function AuthScreen() {
               <span>دخول كموظف استقبال (Receptionist)</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => loginDemoAs('super_admin')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+            >
+              <Crown className="h-5 w-5 text-sky-400" />
+              <span>دخول كمشرف المنصة (Super Admin)</span>
+            </button>
+
             <div className="border-t border-slate-800 pt-4">
               <label className="mb-1.5 block text-xs font-semibold text-slate-400">
                 أو ادخل كمتدرب (Member Portal)
@@ -110,6 +143,35 @@ export function AuthScreen() {
                 <span>دخول بوابة المتدرب</span>
               </button>
             </div>
+
+            <form
+              onSubmit={handleRegisterDemoGym}
+              className="space-y-2.5 border-t border-slate-800 pt-4"
+            >
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
+                <Building2 className="h-4 w-4 text-amber-400" />
+                <span>تسجيل جيم جديد على المنصة (تجريبي)</span>
+              </label>
+              <input
+                value={regGymName}
+                onChange={(e) => setRegGymName(e.target.value)}
+                placeholder="اسم الجيم"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+              />
+              <input
+                value={regOwnerName}
+                onChange={(e) => setRegOwnerName(e.target.value)}
+                placeholder="اسم صاحب الجيم"
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+              />
+              <button
+                type="submit"
+                disabled={regBusy}
+                className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                {regBusy ? 'جاري الإرسال...' : 'إرسال طلب التسجيل'}
+              </button>
+            </form>
           </div>
         ) : (
           <form onSubmit={handleFirebaseSubmit} className="space-y-3.5">
