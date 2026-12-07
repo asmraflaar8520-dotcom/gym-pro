@@ -105,7 +105,11 @@ export interface AttendanceRecord {
   timestamp: string; // ISO-8601
   method: 'qr' | 'manual';
   recordedByUid: string;
+  // True only on the single daily record that consumed a session from a sessions plan.
+  sessionDeducted: boolean;
 }
+
+export type PaymentKind = 'subscription' | 'debt_settlement' | 'reversal';
 
 export interface Payment {
   id: string;
@@ -123,6 +127,21 @@ export interface Payment {
   recordedByName: string;
   voided: boolean;
   voidReason?: string | null;
+  kind: PaymentKind;
+  // Set only when kind === 'reversal': id of the voided payment this entry cancels out.
+  reversesPaymentId?: string | null;
+  createdAt: string;
+}
+
+export type AuditAction = 'payment.void' | 'shift.close';
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  action: AuditAction;
+  entityId: string;
+  details: string;
   createdAt: string;
 }
 
