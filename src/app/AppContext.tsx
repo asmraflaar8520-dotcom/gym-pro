@@ -121,21 +121,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const snap = await getDoc(doc(db!, 'users', fbUser.uid));
-      if (snap.exists()) {
-        setUser(snap.data() as UserProfile);
-      } else {
-        setUser({
-          uid: fbUser.uid,
-          email: fbUser.email ?? '',
-          displayName: fbUser.displayName ?? 'مستخدم',
-          gymId: null,
-          role: null,
-          createdAt: new Date().toISOString(),
-        });
-      }
+      const profile: UserProfile = snap.exists()
+        ? (snap.data() as UserProfile)
+        : {
+            uid: fbUser.uid,
+            email: fbUser.email ?? '',
+            displayName: fbUser.displayName ?? 'مستخدم',
+            gymId: null,
+            role: null,
+            createdAt: new Date().toISOString(),
+          };
+      // Platform operators are registered out-of-band in platformAdmins;
+      // membership there outranks any gym role and detaches the user from
+      // a single gym — the same shape as the demo super admin.
+      // A failed admin check must never block a normal sign-in.
+      const isAdmin = await platformRepo.isPlatformAdmin(fbUser.uid).catch(() => false);
+      setUser(isAdmin ? { ...profile, gymId: null, role: 'super_admin', memberId: null } : profile);
       setLoadingAuth(false);
     });
-  }, [isDemoMode]);
+  }, [isDemoMode, platformRepo]);
 
   // The platform registry is only streamed for the super admin console.
   useEffect(() => {
