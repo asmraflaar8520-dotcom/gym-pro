@@ -1,13 +1,56 @@
 import { useState } from 'react';
-import { Archive, Plus, Settings } from 'lucide-react';
+import { Archive, Plus, Settings, Sparkles } from 'lucide-react';
 import { useApp } from '@/app/AppContext';
-import type { Plan, PlanType } from '@/domain/models/types';
+import type { GymFeatures, Plan, PlanType } from '@/domain/models/types';
 import { formatMoney } from '@/domain/services/dateUtils';
+import { effectiveFeatures, gymTier, TIER_FEATURES } from '@/domain/services/platformService';
 import { ResponsiveModal } from '@/shared/components/ResponsiveModal';
 import { useToast } from '@/shared/components/Toast';
 
+function FeatureToggleRow({
+  title,
+  description,
+  enabled,
+  allowed,
+  onToggle,
+}: {
+  title: string;
+  description: string;
+  enabled: boolean;
+  allowed: boolean;
+  onToggle: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3">
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-slate-100">{title}</p>
+        <p className="text-xs text-slate-400">{description}</p>
+        {!allowed && (
+          <p className="mt-1 text-xs font-semibold text-amber-400">غير متاحة في الباقة الأساسية</p>
+        )}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={title}
+        disabled={!allowed}
+        onClick={() => onToggle(!enabled)}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+          enabled ? 'bg-amber-500' : 'bg-slate-700'
+        } ${allowed ? '' : 'cursor-not-allowed opacity-40'}`}
+      >
+        <span
+          className="absolute top-0.5 start-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
+          style={{ transform: enabled ? 'translateX(-20px)' : 'translateX(0)' }}
+        />
+      </button>
+    </div>
+  );
+}
+
 export function PlansAndSettingsView() {
-  const { gym, plans, repo } = useApp();
+  const { gym, plans, repo, refreshGym } = useApp();
   const { showToast } = useToast();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -64,6 +107,26 @@ export function PlansAndSettingsView() {
       plan.id,
     );
     showToast('تمت أرشفة الباقة');
+  };
+
+  const tier = gymTier(gym);
+  const tierCeiling = TIER_FEATURES[tier];
+  const storedFeatures: GymFeatures = {
+    coach: gym.features?.coach ?? tierCeiling.coach,
+    branches: gym.features?.branches ?? tierCeiling.branches,
+  };
+  const features = effectiveFeatures(gym);
+
+  const handleToggleFeature = async (key: keyof GymFeatures, value: boolean) => {
+    const next: GymFeatures = { ...storedFeatures };
+    next[key] = value;
+    try {
+      await repo.updateGymFeatures(gym.id, next);
+      await refreshGym();
+      showToast('تم تحديث مزايا الجيم', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر تحديث المزايا', 'error');
+    }
   };
 
   const handleSaveSettings = async () => {
@@ -178,6 +241,33 @@ export function PlansAndSettingsView() {
         >
           حفظ الإعدادات
         </button>
+      </div>
+
+      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="mb-1 flex items-center gap-2">
+          <Sparkles className="h-5 w-5 text-amber-400" />
+          <h3 className="text-base font-bold text-slate-100">مزايا الجيم</h3>
+        </div>
+        <p className="mb-4 text-xs text-slate-400">
+          باقتك الحالية: {tier === 'advanced' ? 'المتقدمة' : 'الأساسية'} — فعّل أو عطّل الوحدات
+          الاختيارية المتاحة لجيمك.
+        </p>
+        <div className="space-y-2.5">
+          <FeatureToggleRow
+            title="وحدة المدرب (Coach)"
+            description="حسابات المدربين وإسناد الحصص إليهم"
+            enabled={features.coach}
+            allowed={tierCeiling.coach}
+            onToggle={(value) => handleToggleFeature('coach', value)}
+          />
+          <FeatureToggleRow
+            title="الفروع المتعددة"
+            description="إدارة أكثر من فرع للجيم من نفس الحساب"
+            enabled={features.branches}
+            allowed={tierCeiling.branches}
+            onToggle={(value) => handleToggleFeature('branches', value)}
+          />
+        </div>
       </div>
 
       <ResponsiveModal

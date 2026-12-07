@@ -25,6 +25,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   receptionist: 'موظف الاستقبال',
   coach: 'كابتن / مدرب',
   member: 'متدرب',
+  super_admin: 'مشرف المنصة',
 };
 
 export function ResponsiveShell({
