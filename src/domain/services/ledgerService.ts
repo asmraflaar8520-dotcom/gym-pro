@@ -11,10 +11,12 @@ import type {
  * Strict-ledger derivations — the single source of truth for money numbers.
  *
  * Rules of the ledger:
- * - Voided payments never contribute to any aggregate.
- * - A reversal entry (kind === 'reversal') never contributes either: its whole
- *   effect is already realized by voiding the original payment. Counting the
- *   reversal on top of the void would subtract the same money twice.
+ * - Revenue aggregates count only active (non-voided) payments; a reversal
+ *   entry (kind === 'reversal') never contributes either: its whole effect is
+ *   already realized by voiding the original payment. Counting the reversal
+ *   on top of the void would subtract the same money twice.
+ * - Debt is charges minus receipts (see computeMemberDebt): voiding a receipt
+ *   annuls the money received, never the charge it was paying toward.
  * - Payments written before the `kind` field existed are treated as
  *   'subscription' payments (that is the only kind the app created back then).
  */
@@ -27,21 +29,34 @@ function isLedgerActive(payment: Payment): boolean {
 }
 
 /**
- * A member's outstanding debt, derived purely from their payments:
- * every active subscription payment adds what is still unpaid on it, and every
- * active debt-settlement payment pays debt down. Never negative.
+ * A member's outstanding debt, derived purely from their payments as
+ * charges minus receipts:
+ * - Every subscription payment is a charge of its full plan price
+ *   (totalAmount) — and the charge stands even if the payment is later
+ *   voided, because voiding annuls the receipt, not the subscription the
+ *   member received. (Cancelling the subscription itself is a separate
+ *   operation: archiving the member.)
+ * - Every non-voided payment is a receipt (paidAmount), whether it came
+ *   with a subscription or as a later debt settlement.
+ * - Reversal entries are neither charges nor receipts; the void that
+ *   created them already carries their effect.
+ * Never negative.
  */
 export function computeMemberDebt(payments: Payment[], memberId: string): number {
-  let debt = 0;
+  let charges = 0;
+  let receipts = 0;
   for (const payment of payments) {
-    if (payment.memberId !== memberId || !isLedgerActive(payment)) continue;
-    if (paymentKind(payment) === 'subscription') {
-      debt += payment.remainingAmount;
-    } else if (paymentKind(payment) === 'debt_settlement') {
-      debt -= payment.paidAmount;
+    if (payment.memberId !== memberId) continue;
+    const kind = paymentKind(payment);
+    if (kind === 'reversal') continue;
+    if (kind === 'subscription') {
+      charges += payment.totalAmount;
+    }
+    if (!payment.voided) {
+      receipts += payment.paidAmount;
     }
   }
-  return Math.max(0, debt);
+  return Math.max(0, charges - receipts);
 }
 
 /**
