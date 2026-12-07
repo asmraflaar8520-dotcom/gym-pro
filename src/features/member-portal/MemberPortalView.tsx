@@ -1,7 +1,18 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { useApp } from '@/app/AppContext';
-import { canCancelBooking, generateUpcomingSessions, validateBookingAttempt } from '@/domain/services/bookingService';
-import { ARABIC_DAYS, formatArabicDate, formatArabicTime, formatMoney, formatNumber, todayIso } from '@/domain/services/dateUtils';
+import {
+  canCancelBooking,
+  generateUpcomingSessions,
+  validateBookingAttempt,
+} from '@/domain/services/bookingService';
+import {
+  ARABIC_DAYS,
+  formatArabicDate,
+  formatArabicTime,
+  formatMoney,
+  formatNumber,
+  todayIso,
+} from '@/domain/services/dateUtils';
 import { canMemberAccessGym, getMemberStatus } from '@/domain/services/subscriptionService';
 import { StatusBadge } from '@/shared/components/StatusBadge';
 import { useToast } from '@/shared/components/Toast';
@@ -79,7 +90,7 @@ export function MemberPortalView({ tab }: { tab: 'sub' | 'book' | 'mine' }) {
         )}
         {upcoming.map(({ classSession, date, startsAt }) => {
           const sessionBookings = bookings.filter(
-            (b) => b.classId === classSession.id && b.date === date && b.status !== 'cancelled'
+            (b) => b.classId === classSession.id && b.date === date && b.status !== 'cancelled',
           );
           const myBooking = sessionBookings.find((b) => b.memberId === currentMember.id);
           const confirmedCount = sessionBookings.filter((b) => b.status === 'booked').length;
@@ -107,7 +118,7 @@ export function MemberPortalView({ tab }: { tab: 'sub' | 'book' | 'mine' }) {
                     const check = canCancelBooking(
                       myBooking.date,
                       myBooking.time,
-                      gym.settings.cancelHours
+                      gym.settings.cancelHours,
                     );
                     if (!check.allowed) {
                       showToast(check.reason ?? 'تعذر الإلغاء', 'error');
@@ -131,7 +142,7 @@ export function MemberPortalView({ tab }: { tab: 'sub' | 'book' | 'mine' }) {
                       date,
                       sessionBookings,
                       gym.settings,
-                      today
+                      today,
                     );
                     if (!check.allowed || !check.targetStatus) {
                       showToast(check.reason ?? 'لا يمكن الحجز', 'error');
@@ -150,7 +161,7 @@ export function MemberPortalView({ tab }: { tab: 'sub' | 'book' | 'mine' }) {
                       check.targetStatus === 'waitlist'
                         ? 'الحصة مكتملة — تم تسجيلك في قائمة الانتظار'
                         : 'تم حجز الحصة بنجاح',
-                      'success'
+                      'success',
                     );
                   }}
                   className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
@@ -171,7 +182,7 @@ export function MemberPortalView({ tab }: { tab: 'sub' | 'book' | 'mine' }) {
       (b) =>
         b.memberId === currentMember.id &&
         b.date >= today &&
-        (b.status === 'booked' || b.status === 'waitlist')
+        (b.status === 'booked' || b.status === 'waitlist'),
     )
     .sort((a, b) => a.date.localeCompare(b.date));
 

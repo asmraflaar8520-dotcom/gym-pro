@@ -11,7 +11,7 @@ export interface UpcomingSession {
 export function generateUpcomingSessions(
   classes: ClassSession[],
   now: Date = new Date(),
-  daysAhead = 7
+  daysAhead = 7,
 ): UpcomingSession[] {
   const activeClasses = classes.filter((c) => !c.archived && /^\d{2}:\d{2}$/.test(c.time));
   const baseDate = toLocalIsoDate(now);
@@ -44,7 +44,7 @@ export function validateBookingAttempt(
   sessionDate: string,
   existingBookingsForSession: Booking[],
   settings: GymSettings,
-  referenceDate: string
+  referenceDate: string,
 ): BookingValidationResult {
   if (!canMemberAccessGym(member, settings, referenceDate)) {
     return { allowed: false, reason: 'اشتراكك لا يسمح بالحجز حالياً. جدّد اشتراكك أولاً' };
@@ -55,7 +55,7 @@ export function validateBookingAttempt(
   }
 
   const alreadyExists = existingBookingsForSession.some(
-    (b) => b.memberId === member.id && (b.status === 'booked' || b.status === 'waitlist')
+    (b) => b.memberId === member.id && (b.status === 'booked' || b.status === 'waitlist'),
   );
   if (alreadyExists) {
     return { allowed: false, reason: 'أنت مسجل بالفعل في هذه الحصة' };
@@ -73,7 +73,7 @@ export function canCancelBooking(
   bookingDate: string,
   classTime: string,
   cancelHours: number,
-  now: Date = new Date()
+  now: Date = new Date(),
 ): { allowed: boolean; reason?: string } {
   const classStart = new Date(`${bookingDate}T${classTime}:00`);
   if (Number.isNaN(classStart.getTime())) {

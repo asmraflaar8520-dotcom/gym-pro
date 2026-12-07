@@ -24,9 +24,7 @@ export function FinanceView() {
   if (!gym || !user) return null;
   const isOwner = user.role === 'owner';
 
-  const summary = activeShift
-    ? calculateShiftSummary(activeShift, payments, expenses)
-    : null;
+  const summary = activeShift ? calculateShiftSummary(activeShift, payments, expenses) : null;
 
   const handleOpenShift = async () => {
     const val = Number(cashInput);
@@ -52,7 +50,7 @@ export function FinanceView() {
       user.uid,
       summary.expectedCashInDrawer,
       actual,
-      shiftNotes
+      shiftNotes,
     );
     setCloseShiftOpen(false);
     showToast('تم تقفيل الوردية وتسجيل المطابقة', 'success');
@@ -92,7 +90,7 @@ export function FinanceView() {
               {activeShift
                 ? `فتحها: ${activeShift.openedByName} · رصيد البداية: ${formatMoney(
                     activeShift.openingCash,
-                    gym.settings.currency
+                    gym.settings.currency,
                   )}`
                 : 'افتح وردية لتسجيل الكاش والمصروفات ومطابقة الدرج'}
             </p>
@@ -147,7 +145,7 @@ export function FinanceView() {
               <p className="mt-1 text-sm font-extrabold text-amber-400">
                 {formatMoney(
                   summary.vodafoneCashIn + summary.instapayIn + summary.cardIn,
-                  gym.settings.currency
+                  gym.settings.currency,
                 )}
               </p>
             </div>
@@ -238,7 +236,11 @@ export function FinanceView() {
       </div>
 
       {/* Modals */}
-      <ResponsiveModal open={openShiftOpen} onClose={() => setOpenShiftOpen(false)} title="فتح وردية جديدة">
+      <ResponsiveModal
+        open={openShiftOpen}
+        onClose={() => setOpenShiftOpen(false)}
+        title="فتح وردية جديدة"
+      >
         <div className="space-y-3">
           <label className="block text-xs text-slate-400">رصيد بداية الدرج</label>
           <input
@@ -257,7 +259,11 @@ export function FinanceView() {
         </div>
       </ResponsiveModal>
 
-      <ResponsiveModal open={closeShiftOpen} onClose={() => setCloseShiftOpen(false)} title="تقفيل الوردية">
+      <ResponsiveModal
+        open={closeShiftOpen}
+        onClose={() => setCloseShiftOpen(false)}
+        title="تقفيل الوردية"
+      >
         <div className="space-y-3">
           <p className="text-xs text-slate-400">
             الكاش المتوقع بالنظام:{' '}
@@ -266,7 +272,9 @@ export function FinanceView() {
             </strong>
           </p>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">الكاش الفعلي المعدود في الدرج</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              الكاش الفعلي المعدود في الدرج
+            </label>
             <input
               type="number"
               value={cashInput}

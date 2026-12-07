@@ -61,7 +61,7 @@ export function PlansAndSettingsView() {
         maxFreezeDays: plan.maxFreezeDays,
         archived: true,
       },
-      plan.id
+      plan.id,
     );
     showToast('تمت أرشفة الباقة');
   };
@@ -104,7 +104,8 @@ export function PlansAndSettingsView() {
               <h3 className="text-base font-bold text-slate-100">{p.name}</h3>
               <p className="text-xs text-slate-400">
                 {p.days} يوم
-                {p.type === 'sessions' ? ` · ${p.sessionsCount} حصة` : ''} · أقصى تجميد {p.maxFreezeDays} يوم
+                {p.type === 'sessions' ? ` · ${p.sessionsCount} حصة` : ''} · أقصى تجميد{' '}
+                {p.maxFreezeDays} يوم
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -130,7 +131,9 @@ export function PlansAndSettingsView() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs text-slate-400">الإلغاء قبل الحصة بـ (ساعات)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              الإلغاء قبل الحصة بـ (ساعات)
+            </label>
             <input
               type="number"
               value={cancelHours}
@@ -139,7 +142,9 @@ export function PlansAndSettingsView() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">التنبيه قبل الانتهاء بـ (أيام)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              التنبيه قبل الانتهاء بـ (أيام)
+            </label>
             <input
               type="number"
               value={expiringDays}
@@ -148,7 +153,9 @@ export function PlansAndSettingsView() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">كود الدولة للواتساب (مثلاً 20 لمصر)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              كود الدولة للواتساب (مثلاً 20 لمصر)
+            </label>
             <input
               value={countryCode}
               onChange={(e) => setCountryCode(e.target.value)}
@@ -173,7 +180,11 @@ export function PlansAndSettingsView() {
         </button>
       </div>
 
-      <ResponsiveModal open={modalOpen} onClose={() => setModalOpen(false)} title="إضافة باقة جديدة">
+      <ResponsiveModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="إضافة باقة جديدة"
+      >
         <div className="space-y-3">
           <input
             value={name}

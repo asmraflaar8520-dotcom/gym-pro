@@ -13,7 +13,7 @@ export interface MemberStatusInfo {
 export function getMemberStatus(
   member: Member,
   settings: Pick<GymSettings, 'expiringDays'>,
-  referenceDate: string = todayIso()
+  referenceDate: string = todayIso(),
 ): MemberStatusInfo {
   if (member.frozenAt) {
     const daysLeft = diffDays(member.endDate, member.frozenAt);
@@ -65,7 +65,7 @@ export function getMemberStatus(
 export function canMemberAccessGym(
   member: Member,
   settings: Pick<GymSettings, 'expiringDays'>,
-  referenceDate: string = todayIso()
+  referenceDate: string = todayIso(),
 ): boolean {
   const st = getMemberStatus(member, settings, referenceDate);
   return st.key === 'active' || st.key === 'soon';
@@ -79,9 +79,12 @@ export function canMemberAccessGym(
 export function calculateRenewal(
   member: Member,
   plan: Plan,
-  referenceDate: string = todayIso()
-): Pick<Member, 'planId' | 'planName' | 'planType' | 'startDate' | 'endDate' | 'frozenAt' | 'remainingSessions'> {
-  let effectiveRemainingDays = 0;
+  referenceDate: string = todayIso(),
+): Pick<
+  Member,
+  'planId' | 'planName' | 'planType' | 'startDate' | 'endDate' | 'frozenAt' | 'remainingSessions'
+> {
+  let effectiveRemainingDays: number;
 
   if (member.frozenAt) {
     effectiveRemainingDays = Math.max(0, diffDays(member.endDate, member.frozenAt));
@@ -89,7 +92,8 @@ export function calculateRenewal(
     effectiveRemainingDays = Math.max(0, diffDays(member.endDate, referenceDate));
   }
 
-  const baseDate = effectiveRemainingDays > 0 ? addDaysIso(referenceDate, effectiveRemainingDays) : referenceDate;
+  const baseDate =
+    effectiveRemainingDays > 0 ? addDaysIso(referenceDate, effectiveRemainingDays) : referenceDate;
   const newEndDate = addDaysIso(baseDate, plan.days);
 
   const remainingSessions =
@@ -122,7 +126,7 @@ export interface FreezeResult {
 export function calculateFreezeToggle(
   member: Member,
   maxFreezeDays: number,
-  referenceDate: string = todayIso()
+  referenceDate: string = todayIso(),
 ): FreezeResult {
   if (member.frozenAt) {
     const daysFrozenNow = Math.max(0, diffDays(referenceDate, member.frozenAt));

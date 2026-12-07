@@ -46,13 +46,9 @@ describe('bookingService', () => {
   it('filters out archived or malformed classes when generating upcoming sessions', () => {
     const now = new Date('2026-11-29T10:00:00'); // Sunday
     const list = generateUpcomingSessions(
-      [
-        session,
-        { ...session, id: 'c2', archived: true },
-        { ...session, id: 'c3', time: '' },
-      ],
+      [session, { ...session, id: 'c2', archived: true }, { ...session, id: 'c3', time: '' }],
       now,
-      7
+      7,
     );
     expect(list).toHaveLength(1);
     expect(list[0]?.classSession.id).toBe('c1');
@@ -73,7 +69,14 @@ describe('bookingService', () => {
       },
     ];
 
-    const res = validateBookingAttempt(member, session, '2026-11-29', existing, settings, '2026-11-29');
+    const res = validateBookingAttempt(
+      member,
+      session,
+      '2026-11-29',
+      existing,
+      settings,
+      '2026-11-29',
+    );
     expect(res.allowed).toBe(true);
     expect(res.targetStatus).toBe('waitlist');
 
@@ -83,7 +86,7 @@ describe('bookingService', () => {
       '2026-11-29',
       [{ ...existing[0]!, memberId: 'm1' }],
       settings,
-      '2026-11-29'
+      '2026-11-29',
     );
     expect(dup.allowed).toBe(false);
   });

@@ -5,9 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 import fs from 'fs';
 
-const projectRoot = fs.existsSync(process.cwd())
-  ? fs.realpathSync(process.cwd())
-  : process.cwd();
+const projectRoot = fs.existsSync(process.cwd()) ? fs.realpathSync(process.cwd()) : process.cwd();
 
 export default defineConfig({
   root: projectRoot,

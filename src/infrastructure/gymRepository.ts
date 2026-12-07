@@ -50,7 +50,7 @@ export interface IGymRepository {
     method: PaymentMethod,
     shiftId: string | null,
     recordedByUid: string,
-    recordedByName: string
+    recordedByName: string,
   ): Promise<void>;
 
   subscribePlans(gymId: string, onData: (plans: Plan[]) => void): () => void;
@@ -60,27 +60,23 @@ export interface IGymRepository {
   saveClass(
     gymId: string,
     cls: Omit<ClassSession, 'id' | 'createdAt'>,
-    existingId?: string
+    existingId?: string,
   ): Promise<void>;
 
   subscribeBookings(gymId: string, onData: (bookings: Booking[]) => void): () => void;
   createBooking(gymId: string, booking: Omit<Booking, 'id' | 'createdAt'>): Promise<void>;
-  updateBookingStatus(
-    gymId: string,
-    bookingId: string,
-    status: Booking['status']
-  ): Promise<void>;
+  updateBookingStatus(gymId: string, bookingId: string, status: Booking['status']): Promise<void>;
 
   subscribeTodayAttendance(
     gymId: string,
     date: string,
-    onData: (records: AttendanceRecord[]) => void
+    onData: (records: AttendanceRecord[]) => void,
   ): () => void;
   recordAttendance(
     gymId: string,
     member: Member,
     method: 'qr' | 'manual',
-    recordedByUid: string
+    recordedByUid: string,
   ): Promise<void>;
 
   subscribePayments(gymId: string, onData: (payments: Payment[]) => void): () => void;
@@ -97,7 +93,7 @@ export interface IGymRepository {
     closedByUid: string,
     expectedCash: number,
     actualCash: number,
-    notes?: string
+    notes?: string,
   ): Promise<void>;
 
   subscribeMonthlyStats(gymId: string, onData: (stats: MonthlyStats[]) => void): () => void;
