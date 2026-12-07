@@ -120,6 +120,20 @@ export function readPlatformGymOverlay(gymId: string): PlatformGymOverlay | null
   }
 }
 
+/**
+ * Writes a gym's feature toggles back into the platform store. The
+ * platform registry is the single source of truth for platform-owned
+ * fields — readPlatformGymOverlay overlays them onto the demo store on
+ * every getGym — so a toggle that only updated the demo store would be
+ * silently reverted on the next read. No-op when the gym has no entry
+ * in the platform registry.
+ */
+export function persistPlatformGymFeatures(gymId: string, features: GymFeatures): void {
+  const gyms = loadGyms();
+  if (!gyms.some((g) => g.id === gymId)) return;
+  saveGyms(gyms.map((g) => (g.id === gymId ? { ...g, features } : g)));
+}
+
 export class LocalDemoPlatformRepository implements IPlatformRepository {
   private listeners = new Set<() => void>();
 
@@ -140,6 +154,12 @@ export class LocalDemoPlatformRepository implements IPlatformRepository {
     const gyms = loadGyms().map((g) => (g.id === gymId ? { ...g, ...patch } : g));
     saveGyms(gyms);
     this.notify();
+  }
+
+  // The demo registry has no platformAdmins collection; the demo super
+  // admin is created by the demo login, never through this check.
+  async isPlatformAdmin(): Promise<boolean> {
+    return false;
   }
 
   // The demo registry has no owner-profile store yet, so the owner name from

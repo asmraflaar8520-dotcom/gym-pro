@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   orderBy,
@@ -21,6 +22,14 @@ export class FirestorePlatformRepository implements IPlatformRepository {
 
   async updateGymPlatform(gymId: string, patch: Partial<Gym>): Promise<void> {
     await updateDoc(doc(this.db, 'gyms', gymId), { ...patch });
+  }
+
+  async isPlatformAdmin(uid: string): Promise<boolean> {
+    // Platform operators are registered out-of-band: the mere existence of
+    // a platformAdmins/{uid} document marks the user as a super admin.
+    // The security rules let a signed-in user read only their own entry.
+    const snap = await getDoc(doc(this.db, 'platformAdmins', uid));
+    return snap.exists();
   }
 
   async registerDemoGym(): Promise<Gym> {
