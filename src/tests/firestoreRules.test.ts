@@ -1,0 +1,61 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Structural guards over firestore.rules (no emulator): these assert the
+ * security invariants the strict ledger depends on stay present in the rules
+ * text, so an accidental edit cannot silently reopen a hole.
+ */
+const rawRules = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
+const rules = rawRules.replace(/\s+/g, ' ');
+
+/** Returns the rules text of one match block, from its marker to the next match. */
+function section(marker: string): string {
+  const start = rules.indexOf(marker);
+  expect(start, `section ${marker} should exist`).toBeGreaterThanOrEqual(0);
+  const rest = rules.slice(start + marker.length);
+  const next = rest.indexOf('match /');
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+describe('firestore.rules — strict ledger invariants', () => {
+  it('never allows deleting a payment', () => {
+    expect(section('match /payments/{paymentId}')).toContain('allow delete: if false');
+  });
+
+  it('keeps the audit log append-only: owner reads, nobody updates or deletes', () => {
+    const audit = section('match /auditLog/{entryId}');
+    expect(audit).toContain('allow read: if isGymOwner(gymId)');
+    expect(audit).toContain('allow update, delete: if false');
+    // Entries must be recorded under the acting staff member's own uid.
+    expect(audit).toContain('request.resource.data.actorUid == request.auth.uid');
+  });
+
+  it('restricts member users to cancelling only their own bookings', () => {
+    const bookings = section('match /bookings/{bookingId}');
+    expect(bookings).toContain('resource.data.memberId == authMemberId()');
+    expect(bookings).toContain("request.resource.data.status == 'cancelled'");
+    // And members may only create bookings for themselves.
+    expect(bookings).toContain('request.resource.data.memberId == authMemberId()');
+  });
+
+  it('keeps attendance creation staff-only', () => {
+    const attendance = section('match /attendance/{attendanceId}');
+    expect(attendance).toContain('allow create: if isGymStaff(gymId)');
+    expect(attendance).not.toContain('isGymMemberUser(gymId) && isValidAttendance');
+  });
+
+  it('keeps the monthlyStats block owner-readable and staff-writable only', () => {
+    const stats = section('match /monthlyStats/{monthKey}');
+    expect(stats).toContain('allow read: if isGymOwner(gymId)');
+    expect(stats).toContain('allow create, update: if isGymStaff(gymId)');
+  });
+
+  it('requires the payment kind field with the ledger enum', () => {
+    expect(rules).toContain("data.kind in ['subscription', 'debt_settlement', 'reversal']");
+  });
+
+  it('requires sessionDeducted on attendance records', () => {
+    expect(rules).toContain('data.sessionDeducted is bool');
+  });
+});
