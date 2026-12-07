@@ -4,6 +4,7 @@ import type {
   ClassSession,
   Expense,
   Gym,
+  GymFeatures,
   GymSettings,
   Member,
   MonthlyStats,
@@ -38,6 +39,7 @@ export interface RenewMemberPayload {
 export interface IGymRepository {
   getGym(gymId: string): Promise<Gym | null>;
   updateGymSettings(gymId: string, settings: GymSettings): Promise<void>;
+  updateGymFeatures(gymId: string, features: GymFeatures): Promise<void>;
 
   subscribeMembers(gymId: string, onData: (members: Member[]) => void): () => void;
   createMemberWithPayment(gymId: string, payload: CreateMemberPayload): Promise<Member>;

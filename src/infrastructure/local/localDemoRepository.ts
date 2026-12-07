@@ -5,6 +5,7 @@ import type {
   ClassSession,
   Expense,
   Gym,
+  GymFeatures,
   GymSettings,
   Member,
   MonthlyStats,
@@ -19,6 +20,7 @@ import { addDaysIso, currentMonthKey, todayIso } from '@/domain/services/dateUti
 import { computeMemberDebt } from '@/domain/services/ledgerService';
 import { calculateRenewal } from '@/domain/services/subscriptionService';
 import type { CreateMemberPayload, IGymRepository, RenewMemberPayload } from '../gymRepository';
+import { readPlatformGymOverlay } from './localDemoPlatformRepository';
 
 const STORAGE_KEY = 'gympro.v2.demo';
 
@@ -300,11 +302,29 @@ export class LocalDemoRepository implements IGymRepository {
   }
 
   async getGym(): Promise<Gym | null> {
-    return this.store.gym;
+    // Platform lifecycle fields live in the platform registry, not in the
+    // demo store: overlay them so super-admin actions (activate, suspend,
+    // tier changes) take effect here after re-login/reload.
+    const overlay = readPlatformGymOverlay(this.store.gym.id);
+    if (!overlay) return this.store.gym;
+    const gym: Gym = { ...this.store.gym };
+    if (overlay.status !== undefined) gym.status = overlay.status;
+    if (overlay.tier !== undefined) gym.tier = overlay.tier;
+    if (overlay.features !== undefined) gym.features = overlay.features;
+    if (overlay.trialEndsAt !== undefined) gym.trialEndsAt = overlay.trialEndsAt;
+    if (overlay.subscriptionEndsAt !== undefined) {
+      gym.subscriptionEndsAt = overlay.subscriptionEndsAt;
+    }
+    return gym;
   }
 
   async updateGymSettings(_gymId: string, settings: GymSettings): Promise<void> {
     this.store.gym.settings = settings;
+    this.persist();
+  }
+
+  async updateGymFeatures(_gymId: string, features: GymFeatures): Promise<void> {
+    this.store.gym.features = features;
     this.persist();
   }
 
