@@ -13,7 +13,7 @@ export function normalizeArabic(input: string): string {
 
 export function matchesMemberSearch(
   member: { name: string; phone: string },
-  query: string
+  query: string,
 ): boolean {
   const q = normalizeArabic(query);
   if (!q) return true;

@@ -9,7 +9,9 @@ export function StatusBadge({ status }: { status: MemberStatusInfo }) {
         : 'border-rose-500/40 bg-rose-500/10 text-rose-400';
 
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${styles}`}>
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${styles}`}
+    >
       {status.label}
     </span>
   );

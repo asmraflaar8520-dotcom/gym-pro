@@ -113,9 +113,7 @@ export function ResponsiveShell({
           </button>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 md:p-6 md:pb-8">
-          {children}
-        </main>
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 md:p-6 md:pb-8">{children}</main>
 
         {/* Mobile Bottom Navigation */}
         <nav className="fixed right-0 bottom-0 left-0 z-20 flex border-t border-slate-800 bg-slate-900/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md md:hidden">

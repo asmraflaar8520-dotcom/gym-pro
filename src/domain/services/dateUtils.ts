@@ -34,7 +34,10 @@ export function currentMonthKey(date: Date = new Date()): string {
   return toLocalIsoDate(date).slice(0, 7);
 }
 
-export function getLastNMonthsKeys(count: number, now: Date = new Date()): Array<{ key: string; label: string }> {
+export function getLastNMonthsKeys(
+  count: number,
+  now: Date = new Date(),
+): Array<{ key: string; label: string }> {
   const result: Array<{ key: string; label: string }> = [];
   for (let i = count - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);

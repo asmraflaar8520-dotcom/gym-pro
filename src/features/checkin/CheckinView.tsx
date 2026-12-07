@@ -23,12 +23,12 @@ export function CheckinView() {
   const [lastResult, setLastResult] = useState<ScanResult | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
-  if (!gym || !user) return null;
   const today = todayIso();
 
   const processToken = async (tokenOrId: string) => {
+    if (!gym || !user) return;
     const member = members.find(
-      (m) => !m.archived && (m.qrToken === tokenOrId || m.id === tokenOrId)
+      (m) => !m.archived && (m.qrToken === tokenOrId || m.id === tokenOrId),
     );
     if (!member) {
       setLastResult({ ok: false, message: 'كود QR غير معروف أو غير مسجل' });
@@ -71,7 +71,7 @@ export function CheckinView() {
         qr.stop().catch(() => {});
         setScanning(false);
       },
-      () => {}
+      () => {},
     ).catch(() => {
       showToast('تعذر تشغيل الكاميرا — تأكد من صلاحية المتصفح', 'error');
       setScanning(false);
@@ -84,6 +84,8 @@ export function CheckinView() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanning]);
+
+  if (!gym || !user) return null;
 
   const manualCandidates = members
     .filter((m) => !m.archived && matchesMemberSearch(m, search))

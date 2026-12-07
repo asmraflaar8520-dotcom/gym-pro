@@ -129,7 +129,11 @@ export function ClassesView() {
         </div>
       </div>
 
-      <ResponsiveModal open={modalOpen} onClose={() => setModalOpen(false)} title="إضافة حصة أسبوعية">
+      <ResponsiveModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="إضافة حصة أسبوعية"
+      >
         <div className="space-y-3">
           <div>
             <label className="mb-1 block text-xs text-slate-400">اسم الحصة</label>
@@ -199,7 +203,7 @@ export function ClassesView() {
                 capacity: archiveTarget.capacity,
                 archived: true,
               },
-              archiveTarget.id
+              archiveTarget.id,
             );
             showToast('تمت أرشفة الحصة');
           }

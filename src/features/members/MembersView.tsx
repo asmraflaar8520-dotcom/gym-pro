@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Archive, CreditCard, PauseCircle, PlayCircle, Plus, RefreshCw, Search, UserCheck } from 'lucide-react';
+import {
+  Archive,
+  CreditCard,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  UserCheck,
+} from 'lucide-react';
 import { useApp } from '@/app/AppContext';
 import type { Member, PaymentMethod } from '@/domain/models/types';
 import { formatArabicDate, formatMoney, todayIso } from '@/domain/services/dateUtils';
@@ -8,7 +17,11 @@ import {
   canMemberAccessGym,
   getMemberStatus,
 } from '@/domain/services/subscriptionService';
-import { isValidPhone, matchesMemberSearch, validateNonNegativeNumber } from '@/domain/validators/inputValidators';
+import {
+  isValidPhone,
+  matchesMemberSearch,
+  validateNonNegativeNumber,
+} from '@/domain/validators/inputValidators';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { ResponsiveModal } from '@/shared/components/ResponsiveModal';
 import { StatusBadge } from '@/shared/components/StatusBadge';
@@ -32,11 +45,11 @@ export function MembersView() {
   const [paidAmount, setPaidAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('cash');
 
-  if (!gym || !user) return null;
   const activePlans = plans.filter((p) => !p.archived);
   const today = todayIso();
 
   const filtered = useMemo(() => {
+    if (!gym) return [];
     return members
       .filter((m) => !m.archived)
       .filter((m) => matchesMemberSearch(m, query))
@@ -47,7 +60,9 @@ export function MembersView() {
         if (statusFilter === 'active') return st.key === 'active' || st.key === 'soon';
         return st.key === 'expired' || st.key === 'depleted';
       });
-  }, [members, query, statusFilter, gym.settings, today]);
+  }, [members, query, statusFilter, gym, today]);
+
+  if (!gym || !user) return null;
 
   const openAddModal = () => {
     if (!activePlans.length) {
@@ -149,7 +164,7 @@ export function MembersView() {
       method,
       activeShift?.id ?? null,
       user.uid,
-      user.displayName
+      user.displayName,
     );
     setDebtMember(null);
     showToast('تم سداد المبلغ بنجاح', 'success');
@@ -249,7 +264,11 @@ export function MembersView() {
                   onClick={() => handleFreezeToggle(m)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
                 >
-                  {m.frozenAt ? <PlayCircle className="h-3.5 w-3.5" /> : <PauseCircle className="h-3.5 w-3.5" />}
+                  {m.frozenAt ? (
+                    <PlayCircle className="h-3.5 w-3.5" />
+                  ) : (
+                    <PauseCircle className="h-3.5 w-3.5" />
+                  )}
                   <span>{m.frozenAt ? 'فك التجميد' : 'تجميد'}</span>
                 </button>
 
@@ -332,7 +351,9 @@ export function MembersView() {
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">المدفوع الآن (يدعم الجزئي)</label>
+              <label className="mb-1 block text-xs text-slate-400">
+                المدفوع الآن (يدعم الجزئي)
+              </label>
               <input
                 type="number"
                 value={paidAmount}

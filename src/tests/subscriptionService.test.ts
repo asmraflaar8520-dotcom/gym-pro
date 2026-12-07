@@ -83,7 +83,7 @@ describe('subscriptionService', () => {
     const renewed = calculateRenewal(
       { ...baseMember, endDate: '2026-11-20', remainingSessions: 2 },
       ptPlan,
-      '2026-11-29'
+      '2026-11-29',
     );
     expect(renewed.remainingSessions).toBe(14);
     expect(renewed.planType).toBe('sessions');
@@ -104,7 +104,7 @@ describe('subscriptionService', () => {
     const unfreeze = calculateFreezeToggle(
       { ...baseMember, frozenAt: '2026-11-15' },
       14,
-      '2026-11-20'
+      '2026-11-20',
     );
     expect(unfreeze.ok).toBe(true);
     expect(unfreeze.frozenAt).toBeNull();

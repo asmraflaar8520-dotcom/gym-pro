@@ -115,7 +115,7 @@ export class FirestoreGymRepository implements IGymRepository {
         newMembersCount: increment(1),
         attendanceCount: increment(0),
       },
-      { merge: true }
+      { merge: true },
     );
     await batch.commit();
     return member;
@@ -164,7 +164,7 @@ export class FirestoreGymRepository implements IGymRepository {
         newMembersCount: increment(0),
         attendanceCount: increment(0),
       },
-      { merge: true }
+      { merge: true },
     );
     await batch.commit();
   }
@@ -180,7 +180,7 @@ export class FirestoreGymRepository implements IGymRepository {
     method: PaymentMethod,
     shiftId: string | null,
     recordedByUid: string,
-    recordedByName: string
+    recordedByName: string,
   ): Promise<void> {
     const nowIso = new Date().toISOString();
     const newDebt = Math.max(0, member.debtAmount - amount);
@@ -216,7 +216,7 @@ export class FirestoreGymRepository implements IGymRepository {
         newMembersCount: increment(0),
         attendanceCount: increment(0),
       },
-      { merge: true }
+      { merge: true },
     );
     await batch.commit();
   }
@@ -226,12 +226,20 @@ export class FirestoreGymRepository implements IGymRepository {
     return onSnapshot(q, (snap) => onData(snap.docs.map((d) => d.data() as Plan)));
   }
 
-  async savePlan(gymId: string, plan: Omit<Plan, 'id' | 'createdAt'>, existingId?: string): Promise<void> {
+  async savePlan(
+    gymId: string,
+    plan: Omit<Plan, 'id' | 'createdAt'>,
+    existingId?: string,
+  ): Promise<void> {
     if (existingId) {
       await updateDoc(this.gymDoc(gymId, 'plans', existingId), plan);
     } else {
       const ref = doc(this.gymCol(gymId, 'plans'));
-      await setDoc(ref, { ...plan, id: ref.id, createdAt: new Date().toISOString() } satisfies Plan);
+      await setDoc(ref, {
+        ...plan,
+        id: ref.id,
+        createdAt: new Date().toISOString(),
+      } satisfies Plan);
     }
   }
 
@@ -243,13 +251,17 @@ export class FirestoreGymRepository implements IGymRepository {
   async saveClass(
     gymId: string,
     cls: Omit<ClassSession, 'id' | 'createdAt'>,
-    existingId?: string
+    existingId?: string,
   ): Promise<void> {
     if (existingId) {
       await updateDoc(this.gymDoc(gymId, 'classes', existingId), cls);
     } else {
       const ref = doc(this.gymCol(gymId, 'classes'));
-      await setDoc(ref, { ...cls, id: ref.id, createdAt: new Date().toISOString() } satisfies ClassSession);
+      await setDoc(ref, {
+        ...cls,
+        id: ref.id,
+        createdAt: new Date().toISOString(),
+      } satisfies ClassSession);
     }
   }
 
@@ -258,30 +270,38 @@ export class FirestoreGymRepository implements IGymRepository {
       this.gymCol(gymId, 'bookings'),
       where('date', '>=', todayIso()),
       orderBy('date', 'asc'),
-      limit(300)
+      limit(300),
     );
     return onSnapshot(q, (snap) => onData(snap.docs.map((d) => d.data() as Booking)));
   }
 
   async createBooking(gymId: string, booking: Omit<Booking, 'id' | 'createdAt'>): Promise<void> {
     const ref = doc(this.gymCol(gymId, 'bookings'));
-    await setDoc(ref, { ...booking, id: ref.id, createdAt: new Date().toISOString() } satisfies Booking);
+    await setDoc(ref, {
+      ...booking,
+      id: ref.id,
+      createdAt: new Date().toISOString(),
+    } satisfies Booking);
   }
 
-  async updateBookingStatus(gymId: string, bookingId: string, status: Booking['status']): Promise<void> {
+  async updateBookingStatus(
+    gymId: string,
+    bookingId: string,
+    status: Booking['status'],
+  ): Promise<void> {
     await updateDoc(this.gymDoc(gymId, 'bookings', bookingId), { status });
   }
 
   subscribeTodayAttendance(
     gymId: string,
     date: string,
-    onData: (records: AttendanceRecord[]) => void
+    onData: (records: AttendanceRecord[]) => void,
   ): () => void {
     const q = query(
       this.gymCol(gymId, 'attendance'),
       where('date', '==', date),
       orderBy('timestamp', 'desc'),
-      limit(300)
+      limit(300),
     );
     return onSnapshot(q, (snap) => onData(snap.docs.map((d) => d.data() as AttendanceRecord)));
   }
@@ -290,7 +310,7 @@ export class FirestoreGymRepository implements IGymRepository {
     gymId: string,
     member: Member,
     method: 'qr' | 'manual',
-    recordedByUid: string
+    recordedByUid: string,
   ): Promise<void> {
     const ref = doc(this.gymCol(gymId, 'attendance'));
     const monthKey = currentMonthKey();
@@ -321,7 +341,7 @@ export class FirestoreGymRepository implements IGymRepository {
         newMembersCount: increment(0),
         attendanceCount: increment(1),
       },
-      { merge: true }
+      { merge: true },
     );
     await batch.commit();
   }
@@ -347,7 +367,11 @@ export class FirestoreGymRepository implements IGymRepository {
     const ref = doc(this.gymCol(gymId, 'expenses'));
     const monthKey = currentMonthKey();
     const batch = writeBatch(this.db);
-    batch.set(ref, { ...expense, id: ref.id, createdAt: new Date().toISOString() } satisfies Expense);
+    batch.set(ref, {
+      ...expense,
+      id: ref.id,
+      createdAt: new Date().toISOString(),
+    } satisfies Expense);
     batch.set(
       this.gymDoc(gymId, 'monthlyStats', monthKey),
       {
@@ -358,7 +382,7 @@ export class FirestoreGymRepository implements IGymRepository {
         newMembersCount: increment(0),
         attendanceCount: increment(0),
       },
-      { merge: true }
+      { merge: true },
     );
     await batch.commit();
   }
@@ -392,7 +416,7 @@ export class FirestoreGymRepository implements IGymRepository {
     closedByUid: string,
     expectedCash: number,
     actualCash: number,
-    notes?: string
+    notes?: string,
   ): Promise<void> {
     await updateDoc(this.gymDoc(gymId, 'shifts', shiftId), {
       status: 'closed',

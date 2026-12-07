@@ -13,7 +13,7 @@ export interface ShiftFinancialSummary {
 export function calculateShiftSummary(
   shift: Pick<Shift, 'id' | 'openingCash'>,
   payments: Payment[],
-  expenses: Expense[]
+  expenses: Expense[],
 ): ShiftFinancialSummary {
   const shiftPayments = payments.filter((p) => p.shiftId === shift.id && !p.voided);
   const shiftExpenses = expenses.filter((e) => e.shiftId === shift.id);

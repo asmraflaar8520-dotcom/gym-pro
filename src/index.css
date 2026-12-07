@@ -1,8 +1,12 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @layer base {
   :root {
-    font-family: "Cairo", system-ui, -apple-system, sans-serif;
+    font-family:
+      'Cairo',
+      system-ui,
+      -apple-system,
+      sans-serif;
   }
 
   /* Ensure high contrast in both light and dark modes and print */

@@ -10,7 +10,9 @@ describe('inputValidators', () => {
   it('normalizes Arabic hamza and ta marbuta for search', () => {
     expect(normalizeArabic('أحمد')).toBe('احمد');
     expect(normalizeArabic('سارة')).toBe('ساره');
-    expect(matchesMemberSearch({ name: 'إبراهيم عادل', phone: '01012345678' }, 'ابراهيم')).toBe(true);
+    expect(matchesMemberSearch({ name: 'إبراهيم عادل', phone: '01012345678' }, 'ابراهيم')).toBe(
+      true,
+    );
     expect(matchesMemberSearch({ name: 'سارة علي', phone: '01098765432' }, '010987')).toBe(true);
   });
 

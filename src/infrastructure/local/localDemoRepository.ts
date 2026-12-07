@@ -39,10 +39,50 @@ function createSeedStore(): DemoStore {
   const today = todayIso();
   const nowIso = new Date().toISOString();
   const plans: Plan[] = [
-    { id: 'p1', name: 'شهري', type: 'duration', days: 30, sessionsCount: 0, price: 450, maxFreezeDays: 5, archived: false, createdAt: nowIso },
-    { id: 'p2', name: '3 شهور', type: 'duration', days: 90, sessionsCount: 0, price: 1150, maxFreezeDays: 14, archived: false, createdAt: nowIso },
-    { id: 'p3', name: 'سنوي VIP', type: 'duration', days: 365, sessionsCount: 0, price: 3600, maxFreezeDays: 30, archived: false, createdAt: nowIso },
-    { id: 'p4', name: '12 حصة PT', type: 'sessions', days: 60, sessionsCount: 12, price: 1800, maxFreezeDays: 10, archived: false, createdAt: nowIso },
+    {
+      id: 'p1',
+      name: 'شهري',
+      type: 'duration',
+      days: 30,
+      sessionsCount: 0,
+      price: 450,
+      maxFreezeDays: 5,
+      archived: false,
+      createdAt: nowIso,
+    },
+    {
+      id: 'p2',
+      name: '3 شهور',
+      type: 'duration',
+      days: 90,
+      sessionsCount: 0,
+      price: 1150,
+      maxFreezeDays: 14,
+      archived: false,
+      createdAt: nowIso,
+    },
+    {
+      id: 'p3',
+      name: 'سنوي VIP',
+      type: 'duration',
+      days: 365,
+      sessionsCount: 0,
+      price: 3600,
+      maxFreezeDays: 30,
+      archived: false,
+      createdAt: nowIso,
+    },
+    {
+      id: 'p4',
+      name: '12 حصة PT',
+      type: 'sessions',
+      days: 60,
+      sessionsCount: 12,
+      price: 1800,
+      maxFreezeDays: 10,
+      archived: false,
+      createdAt: nowIso,
+    },
   ];
 
   const seedMembers: Array<[string, string, string, number, number]> = [
@@ -99,10 +139,42 @@ function createSeedStore(): DemoStore {
 
   const wd = new Date().getDay();
   const classes: ClassSession[] = [
-    { id: 'c1', name: 'كارديو وحرق دهون', dayOfWeek: wd, time: '18:00', capacity: 12, archived: false, createdAt: nowIso },
-    { id: 'c2', name: 'رفع أثقال متقدم', dayOfWeek: (wd + 1) % 7, time: '19:00', capacity: 10, archived: false, createdAt: nowIso },
-    { id: 'c3', name: 'يوغا وإطالات', dayOfWeek: (wd + 2) % 7, time: '17:00', capacity: 8, archived: false, createdAt: nowIso },
-    { id: 'c4', name: 'كروس فيت', dayOfWeek: (wd + 3) % 7, time: '20:00', capacity: 10, archived: false, createdAt: nowIso },
+    {
+      id: 'c1',
+      name: 'كارديو وحرق دهون',
+      dayOfWeek: wd,
+      time: '18:00',
+      capacity: 12,
+      archived: false,
+      createdAt: nowIso,
+    },
+    {
+      id: 'c2',
+      name: 'رفع أثقال متقدم',
+      dayOfWeek: (wd + 1) % 7,
+      time: '19:00',
+      capacity: 10,
+      archived: false,
+      createdAt: nowIso,
+    },
+    {
+      id: 'c3',
+      name: 'يوغا وإطالات',
+      dayOfWeek: (wd + 2) % 7,
+      time: '17:00',
+      capacity: 8,
+      archived: false,
+      createdAt: nowIso,
+    },
+    {
+      id: 'c4',
+      name: 'كروس فيت',
+      dayOfWeek: (wd + 3) % 7,
+      time: '20:00',
+      capacity: 10,
+      archived: false,
+      createdAt: nowIso,
+    },
   ];
 
   const monthKey = currentMonthKey();
@@ -196,7 +268,14 @@ export class LocalDemoRepository implements IGymRepository {
     const mk = currentMonthKey();
     let row = this.store.monthlyStats.find((s) => s.monthKey === mk);
     if (!row) {
-      row = { monthKey: mk, totalRevenue: 0, totalExpenses: 0, paymentsCount: 0, newMembersCount: 0, attendanceCount: 0 };
+      row = {
+        monthKey: mk,
+        totalRevenue: 0,
+        totalExpenses: 0,
+        paymentsCount: 0,
+        newMembersCount: 0,
+        attendanceCount: 0,
+      };
       this.store.monthlyStats.push(row);
     }
     row.totalRevenue += patch.totalRevenue ?? 0;
@@ -259,7 +338,11 @@ export class LocalDemoRepository implements IGymRepository {
       voided: false,
       createdAt: nowIso,
     });
-    this.bumpMonthlyStat({ totalRevenue: payload.paidAmount, paymentsCount: 1, newMembersCount: 1 });
+    this.bumpMonthlyStat({
+      totalRevenue: payload.paidAmount,
+      paymentsCount: 1,
+      newMembersCount: 1,
+    });
     this.persist();
     return member;
   }
@@ -271,9 +354,7 @@ export class LocalDemoRepository implements IGymRepository {
     const remaining = Math.max(0, payload.plan.price - payload.paidAmount);
 
     this.store.members = this.store.members.map((m) =>
-      m.id === payload.member.id
-        ? { ...m, ...updated, debtAmount: m.debtAmount + remaining }
-        : m
+      m.id === payload.member.id ? { ...m, ...updated, debtAmount: m.debtAmount + remaining } : m,
     );
     this.store.payments.unshift({
       id: newId('pay'),
@@ -297,7 +378,9 @@ export class LocalDemoRepository implements IGymRepository {
   }
 
   async updateMember(_gymId: string, memberId: string, patch: Partial<Member>): Promise<void> {
-    this.store.members = this.store.members.map((m) => (m.id === memberId ? { ...m, ...patch } : m));
+    this.store.members = this.store.members.map((m) =>
+      m.id === memberId ? { ...m, ...patch } : m,
+    );
     this.persist();
   }
 
@@ -308,12 +391,12 @@ export class LocalDemoRepository implements IGymRepository {
     method: PaymentMethod,
     shiftId: string | null,
     recordedByUid: string,
-    recordedByName: string
+    recordedByName: string,
   ): Promise<void> {
     const nowIso = new Date().toISOString();
     const newDebt = Math.max(0, member.debtAmount - amount);
     this.store.members = this.store.members.map((m) =>
-      m.id === member.id ? { ...m, debtAmount: newDebt } : m
+      m.id === member.id ? { ...m, debtAmount: newDebt } : m,
     );
     this.store.payments.unshift({
       id: newId('pay'),
@@ -340,7 +423,11 @@ export class LocalDemoRepository implements IGymRepository {
     return this.subscribe(() => onData([...this.store.plans]));
   }
 
-  async savePlan(_gymId: string, plan: Omit<Plan, 'id' | 'createdAt'>, existingId?: string): Promise<void> {
+  async savePlan(
+    _gymId: string,
+    plan: Omit<Plan, 'id' | 'createdAt'>,
+    existingId?: string,
+  ): Promise<void> {
     if (existingId) {
       this.store.plans = this.store.plans.map((p) => (p.id === existingId ? { ...p, ...plan } : p));
     } else {
@@ -356,10 +443,12 @@ export class LocalDemoRepository implements IGymRepository {
   async saveClass(
     _gymId: string,
     cls: Omit<ClassSession, 'id' | 'createdAt'>,
-    existingId?: string
+    existingId?: string,
   ): Promise<void> {
     if (existingId) {
-      this.store.classes = this.store.classes.map((c) => (c.id === existingId ? { ...c, ...cls } : c));
+      this.store.classes = this.store.classes.map((c) =>
+        c.id === existingId ? { ...c, ...cls } : c,
+      );
     } else {
       this.store.classes.push({ ...cls, id: newId('c'), createdAt: new Date().toISOString() });
     }
@@ -371,16 +460,30 @@ export class LocalDemoRepository implements IGymRepository {
   }
 
   async createBooking(_gymId: string, booking: Omit<Booking, 'id' | 'createdAt'>): Promise<void> {
-    this.store.bookings.unshift({ ...booking, id: newId('b'), createdAt: new Date().toISOString() });
+    this.store.bookings.unshift({
+      ...booking,
+      id: newId('b'),
+      createdAt: new Date().toISOString(),
+    });
     this.persist();
   }
 
-  async updateBookingStatus(_gymId: string, bookingId: string, status: Booking['status']): Promise<void> {
-    this.store.bookings = this.store.bookings.map((b) => (b.id === bookingId ? { ...b, status } : b));
+  async updateBookingStatus(
+    _gymId: string,
+    bookingId: string,
+    status: Booking['status'],
+  ): Promise<void> {
+    this.store.bookings = this.store.bookings.map((b) =>
+      b.id === bookingId ? { ...b, status } : b,
+    );
     this.persist();
   }
 
-  subscribeTodayAttendance(_gymId: string, date: string, onData: (records: AttendanceRecord[]) => void): () => void {
+  subscribeTodayAttendance(
+    _gymId: string,
+    date: string,
+    onData: (records: AttendanceRecord[]) => void,
+  ): () => void {
     return this.subscribe(() => onData(this.store.attendance.filter((a) => a.date === date)));
   }
 
@@ -388,7 +491,7 @@ export class LocalDemoRepository implements IGymRepository {
     _gymId: string,
     member: Member,
     method: 'qr' | 'manual',
-    recordedByUid: string
+    recordedByUid: string,
   ): Promise<void> {
     const date = todayIso();
     this.store.attendance.unshift({
@@ -402,7 +505,7 @@ export class LocalDemoRepository implements IGymRepository {
     });
     if (member.planType === 'sessions' && (member.remainingSessions ?? 0) > 0) {
       this.store.members = this.store.members.map((m) =>
-        m.id === member.id ? { ...m, remainingSessions: (m.remainingSessions ?? 1) - 1 } : m
+        m.id === member.id ? { ...m, remainingSessions: (m.remainingSessions ?? 1) - 1 } : m,
       );
     }
     this.bumpMonthlyStat({ attendanceCount: 1 });
@@ -415,7 +518,7 @@ export class LocalDemoRepository implements IGymRepository {
 
   async voidPayment(_gymId: string, paymentId: string, reason: string): Promise<void> {
     this.store.payments = this.store.payments.map((p) =>
-      p.id === paymentId ? { ...p, voided: true, voidReason: reason } : p
+      p.id === paymentId ? { ...p, voided: true, voidReason: reason } : p,
     );
     this.persist();
   }
@@ -425,7 +528,11 @@ export class LocalDemoRepository implements IGymRepository {
   }
 
   async addExpense(_gymId: string, expense: Omit<Expense, 'id' | 'createdAt'>): Promise<void> {
-    this.store.expenses.unshift({ ...expense, id: newId('exp'), createdAt: new Date().toISOString() });
+    this.store.expenses.unshift({
+      ...expense,
+      id: newId('exp'),
+      createdAt: new Date().toISOString(),
+    });
     this.bumpMonthlyStat({ totalExpenses: expense.amount });
     this.persist();
   }
@@ -458,7 +565,7 @@ export class LocalDemoRepository implements IGymRepository {
     closedByUid: string,
     expectedCash: number,
     actualCash: number,
-    notes?: string
+    notes?: string,
   ): Promise<void> {
     this.store.shifts = this.store.shifts.map((s) =>
       s.id === shiftId
@@ -471,7 +578,7 @@ export class LocalDemoRepository implements IGymRepository {
             actualCash,
             notes,
           }
-        : s
+        : s,
     );
     this.persist();
   }

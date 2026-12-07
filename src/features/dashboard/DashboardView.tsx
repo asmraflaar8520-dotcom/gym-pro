@@ -23,9 +23,13 @@ export function DashboardView() {
     status: getMemberStatus(m, gym.settings, today),
   }));
 
-  const activeCount = statuses.filter((s) => s.status.key === 'active' || s.status.key === 'soon').length;
+  const activeCount = statuses.filter(
+    (s) => s.status.key === 'active' || s.status.key === 'soon',
+  ).length;
   const expiringOrExpired = statuses
-    .filter((s) => s.status.key === 'soon' || s.status.key === 'expired' || s.status.key === 'depleted')
+    .filter(
+      (s) => s.status.key === 'soon' || s.status.key === 'expired' || s.status.key === 'depleted',
+    )
     .sort((a, b) => a.status.daysLeft - b.status.daysLeft)
     .slice(0, 8);
 
@@ -181,7 +185,9 @@ export function DashboardView() {
                   className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5"
                 >
                   <span className="text-sm font-semibold text-slate-100">{cls.name}</span>
-                  <span className="text-xs font-bold text-amber-400">{formatNumber(count)} حجز</span>
+                  <span className="text-xs font-bold text-amber-400">
+                    {formatNumber(count)} حجز
+                  </span>
                 </div>
               ))
             )}

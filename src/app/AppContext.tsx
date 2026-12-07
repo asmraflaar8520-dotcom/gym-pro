@@ -47,7 +47,12 @@ interface AppContextValue {
   activeShift: Shift | null;
   currentMember: Member | null;
   loginFirebase: (email: string, pass: string) => Promise<void>;
-  registerOwnerFirebase: (email: string, pass: string, name: string, gymName: string) => Promise<void>;
+  registerOwnerFirebase: (
+    email: string,
+    pass: string,
+    name: string,
+    gymName: string,
+  ) => Promise<void>;
   loginDemoAs: (role: UserRole, memberId?: string) => void;
   logout: () => Promise<void>;
 }
@@ -58,7 +63,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const isDemoMode = !isFirebaseConfigured;
   const repo = useMemo<IGymRepository>(
     () => (db ? new FirestoreGymRepository(db) : new LocalDemoRepository()),
-    []
+    [],
   );
 
   const [loadingAuth, setLoadingAuth] = useState(!isDemoMode);
@@ -80,6 +85,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         setUser(null);
+        setGym(null);
         setLoadingAuth(false);
         return;
       }
@@ -102,7 +108,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user?.gymId || !user.role) {
-      setGym(null);
       return;
     }
     const gymId = user.gymId;
@@ -123,14 +128,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         repo.subscribeTodayAttendance(gymId, todayIso(), setTodayAttendance),
         repo.subscribePayments(gymId, setPayments),
         repo.subscribeExpenses(gymId, setExpenses),
-        repo.subscribeShifts(gymId, setShifts)
+        repo.subscribeShifts(gymId, setShifts),
       );
     }
 
     if (user.role === 'owner') {
       unsubs.push(
         repo.subscribeMonthlyStats(gymId, setMonthlyStats),
-        repo.subscribeStaff(gymId, setStaff)
+        repo.subscribeStaff(gymId, setStaff),
       );
     }
 
@@ -149,7 +154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     email: string,
     pass: string,
     name: string,
-    gymName: string
+    gymName: string,
   ) => {
     if (!auth || !db) throw new Error('Firebase غير مفعل');
     const cred = await createUserWithEmailAndPassword(auth, email, pass);
@@ -216,16 +221,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth);
     }
     setUser(null);
+    setGym(null);
   };
 
-  const activeShift = useMemo(
-    () => shifts.find((s) => s.status === 'open') ?? null,
-    [shifts]
-  );
+  const activeShift = useMemo(() => shifts.find((s) => s.status === 'open') ?? null, [shifts]);
 
   const currentMember = useMemo(
-    () => (user?.memberId ? members.find((m) => m.id === user.memberId) ?? null : null),
-    [members, user?.memberId]
+    () => (user?.memberId ? (members.find((m) => m.id === user.memberId) ?? null) : null),
+    [members, user],
   );
 
   return (

@@ -17,7 +17,7 @@ const firebaseConfig = {
 };
 
 export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId,
 );
 
 let app: FirebaseApp | null = null;
