@@ -80,7 +80,13 @@ export interface IGymRepository {
   ): Promise<void>;
 
   subscribePayments(gymId: string, onData: (payments: Payment[]) => void): () => void;
-  voidPayment(gymId: string, paymentId: string, reason: string): Promise<void>;
+  voidPayment(
+    gymId: string,
+    paymentId: string,
+    reason: string,
+    recordedByUid: string,
+    recordedByName: string,
+  ): Promise<void>;
 
   subscribeExpenses(gymId: string, onData: (expenses: Expense[]) => void): () => void;
   addExpense(gymId: string, expense: Omit<Expense, 'id' | 'createdAt'>): Promise<void>;

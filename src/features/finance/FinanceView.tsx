@@ -192,10 +192,12 @@ export function FinanceView() {
                   <span className="text-sm font-extrabold text-emerald-400">
                     {formatMoney(p.paidAmount, gym.settings.currency)}
                   </span>
-                  {isOwner && !p.voided && (
+                  {isOwner && !p.voided && p.kind !== 'reversal' && (
                     <button
                       type="button"
-                      onClick={() => repo.voidPayment(gym.id, p.id, 'إلغاء إداري')}
+                      onClick={() =>
+                        repo.voidPayment(gym.id, p.id, 'إلغاء إداري', user.uid, user.displayName)
+                      }
                       className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-400"
                       title="إلغاء العملية"
                     >
